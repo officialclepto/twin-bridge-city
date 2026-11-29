@@ -822,7 +822,7 @@ function applyHit(att, def, dmg, opt = {}) {
   if (att.perk === 'heavyhands' && att.state === 'power') dmg *= 1.3; if (att.perk === 'firefists' && opt.meter !== 0) dmg *= 1.05;
   if (opt.meter === 0 && att.state !== 'power' && !opt.echo) dmg *= att.c.sp || 1; // each fighter's special strength
   if (att.cloneT > 0 && !opt.echo && dmg > 0 && def.state !== 'ko') setTimeout(() => { if (def.state !== 'ko' && phase === 'fight') { applyHit(att, def, dmg * 0.5, { echo: true, stun: 8, kb: 3, meter: 0, color: '#ffd23a', at: { x: def.x - att.dir * 10, y: def.y - def.height * 0.6 } }); } }, 120);
-  const blocking = def.onGround() && !opt.unblockable && def.blind <= 0 && facing && (def.state === 'block' || (def.backHeld && ['idle', 'walk'].includes(def.state))); // ducking also guards low against kicks
+  const blocking = def.onGround() && !opt.unblockable && def.blind <= 0 && facing && (def.state === 'block' || (def.state === 'dodge' && def.dkind === 'duck') || (def.backHeld && ['idle', 'walk'].includes(def.state))); // ducking also guards low against kicks
   const at = opt.at || { x: (att.x + def.x) / 2, y: def.y - def.height * 0.6 };
   if (blocking) {
     if (def.state !== 'block') def.setState('block');
@@ -939,6 +939,7 @@ function updateFighter(f, opp, inp) {
         else if (pressed('down')) { f.setState('dodge'); f.dkind = 'duck'; f.vx = 0; SFX.swing(); }
         else if (pressed(fk)) { f.setState('dodge'); f.dkind = 'slip'; f.vx = f.dir * 4; SFX.swing(); }
         else { if (f.state !== 'block') f.setState('block'); f.vx = 0; }
+        f.lowG = !!inp.down;
       }
       else if ((dbl || pressed('bdash')) && f.blind <= 0) { f.setState('bdash'); f.vx = -f.dir * 13; f.vy = -8; f.y -= 1; f.bdCd = 40; SFX.swing(); puff(f.x, f.y, 4, 20, f.dir * 2); } // quick jump back
       else if (inp.down && f.blind <= 0) { if (f.state !== 'duck') f.setState('duck'); f.vx = 0; } // duck under punches
@@ -976,6 +977,7 @@ function updateFighter(f, opp, inp) {
   } else if (f.state === 'block') {
     if (f.stun > 0) { f.stun--; f.vx *= 0.8; }
     if (!(inp.block || (f.backHeld && (threatened(f, opp) || f.t < 10))) && f.stun <= 0) f.setState('idle');
+    if (!inp.block) f.lowG = false;
   } else if (f.state === 'dodge') {
     f.vx *= 0.8;
     if (f.ctrT > 0 && pressed('punch')) doAttack('punch');
@@ -1536,7 +1538,8 @@ function computeFramePose(f) {
       p.frame = PF(f, 13, f.vy < -4 ? 1 : f.vy > 4 ? 0 : 1); p.lean = f.vy < 0 ? 6 : -3; p.sy = f.vy < -8 ? 1.05 : 0.97; p.sx = f.vy < -8 ? 0.96 : 1.02;
       if (f.flipT > 0) p.spin = (1 - f.flipT / 20) * 360; // double-jump front flip
       break;
-    case 'block': p.frame = 4; if (f.stun > 0) p.ox = -6; break;
+    case 'block': if (f.lowG) p.frame = DF(f, 25, 4); else if (GF(f, 1, 0)) p.frame = f.stun > 0 ? 29 : 28; else { p.frame = 0; p.lean = f.stun > 0 ? -5 : -2; p.sy = 1.01; } // standing guard; until guard art arrives, the upright fighting stance
+      if (f.stun > 0) p.ox = -6; break;
     case 'duck': p.frame = DF(f, 25, 4); if (!DF(f, 1, 0)) { p.sy = 0.7; p.sx = 1.06; p.lean = -3; } if (f.stun > 0) p.ox = -6; break;
     case 'dodge': if (f.dkind === 'back') { p.frame = DF(f, 24, 4); if (!DF(f, 1, 0)) { p.lean = -16; p.ox = -18; } else p.ox = -8 * ease(Math.min(1, t / 5)); }
       else { p.frame = DF(f, 25, 4); if (!DF(f, 1, 0)) { p.sy = 0.75; p.sx = 1.05; } if (f.dkind === 'slip') { p.ox = 10 * ease(Math.min(1, t / 5)); p.lean = 4; } } if (f.ctrT > 0 && tick % 8 < 4) p.aura = '#7ff6ff'; break;
@@ -1630,6 +1633,7 @@ function framePoseSpecial(f, p, t) {
   }
 }
 const MF = (f, n, fb) => (f.frR && f.frR.length > 16 ? n : fb); // move-set art: 16 combo hit 2, 17 combo finisher, 18 second kick, 19 walk, 20 duck, 21 dash, 22 taunt, 23 intro
+const GF = (f, n, fb) => (f.frR && f.frR.length > 28 ? n : fb); // standing guard art: 28 guard up, 29 guard taking a hit
 const DF = (f, n, fb) => (f.frR && f.frR.length > 24 ? n : fb); // dodge art: 24 sway back, 25 duck/slip, 26 back dash, 27 counter punch
 const PF = (f, n, fb) => (f.frR && f.frR.length > 8 ? n : fb); // power/finisher art: 8 wind-up, 9 power hit, 10 finisher A, 11 finisher B, 12 dazed, 13 jump, 14 jump kick, 15 uppercut
 function drawFrameFighter(f) {
@@ -2504,7 +2508,7 @@ function drawMoveList() {
   txt(f.c.name, x + 210, y + 26, f.c.name.length > 18 ? 17 : 22, f.c.color, 'center', 4);
   const rows = [['COMBO', (st.combo || 'P P K').replace(/P/g, 'PUNCH').replace(/K/g, 'KICK')], ['SPECIAL  ·  ' + SPECIAL_LABEL[f.c.special], 'SPECIAL button with a full meter'],
     ['POWER PUNCH  ·  ' + ((st.power && st.power.name) || ''), 'HOLD PUNCH, then let go'], ['UPPERCUT', 'DOWN + PUNCH'], ['DASH KICK', 'FORWARD + KICK'], ['JUMP / DOUBLE JUMP', 'UP, then UP again in the air'],
-    ['BLOCK', 'HOLD BLOCK (holding back blocks too)'], ['DUCK', 'HOLD DOWN: punches miss, kicks still hit'], ['SWAY BACK', 'HOLD BLOCK + tap BACK: dodges punches and kicks'],
+    ['BLOCK', 'HOLD BLOCK (holding back blocks too)'], ['DUCK', 'HOLD DOWN: punches miss. BLOCK + DOWN: crouch guard'], ['SWAY BACK', 'HOLD BLOCK + tap BACK: dodges punches and kicks'],
     ['SLIP', 'HOLD BLOCK + tap DOWN or FORWARD: slips punches'],
     ['BACK DASH', 'TAP BACK TWICE: a quick jump back'], ['COUNTER', 'PUNCH right after any dodge'], ['FINISHER  ·  ' + (st.finName || ''), 'Deciding round, meter 50+, then SPECIAL']];
   rows.forEach(([a, b], i) => { const yy = y + 56 + i * 37; txt(a, x + 20, yy, a.length > 34 ? 13 : 15, '#ffcf2e', 'left', 3); txt(b, x + 20, yy + 18, 13, '#ddd', 'left', 3); });
