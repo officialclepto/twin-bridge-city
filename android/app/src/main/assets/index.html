@@ -28,7 +28,7 @@
   #pad .atk{width:78px;height:78px}
   #pad [data-k=punch]{right:calc(env(safe-area-inset-right) + 112px);bottom:30px;border-color:#ff5a5a}
   #pad [data-k=kick]{right:calc(env(safe-area-inset-right) + 18px);bottom:72px;border-color:#5aa8ff}
-  #pad [data-k=dodge]{right:calc(env(safe-area-inset-right) + 204px);bottom:100px;width:70px;height:70px;border-color:#7ff6ff;font-size:15px}
+  #pad [data-k=block]{right:calc(env(safe-area-inset-right) + 204px);bottom:100px;width:70px;height:70px;border-color:#7ff6ff;font-size:15px}
   #pad [data-k=special]{right:calc(env(safe-area-inset-right) + 40px);bottom:170px;width:92px;height:92px;border-color:#3bf2ff;font-size:16px}
 </style>
 </head>
@@ -40,7 +40,7 @@
   <div class="b dir" data-k="left">◀</div><div class="b dir" data-k="right">▶</div>
   <div class="b dir" data-k="up">▲</div><div class="b dir" data-k="down">▼</div>
   <div class="b atk" data-k="punch">PUNCH</div><div class="b atk" data-k="kick">KICK</div>
-  <div class="b atk" data-k="special">SPECIAL</div><div class="b atk" data-k="dodge">DODGE</div>
+  <div class="b atk" data-k="special">SPECIAL</div><div class="b atk" data-k="block">BLOCK</div>
 </div>
 <script>
 const META = {"clepto": {"w": 226, "h": 600, "neck": [113, 120], "armF": {"x": 150, "y": 82}, "armB": {"x": 0, "y": 82}, "legF": {"x": 113, "y": 305}, "legB": {"x": 7, "y": 305}, "torso": {"x": 44, "y": 118}, "head": {"x": 64, "y": 0}, "pivF": [182, 108], "pivB": [44, 108], "hipF": [146, 318], "hipB": [80, 318], "elbF": [198, 222], "handF": [198, 337], "elbB": [27, 222], "handB": [27, 337], "kneeF": [158, 458], "footF": [158, 584], "kneeB": [67, 458], "footB": [67, 584]}, "tp": {"w": 250, "h": 600, "neck": [125, 128], "armF": {"x": 175, "y": 118}, "armB": {"x": 0, "y": 119}, "legF": {"x": 125, "y": 335}, "legB": {"x": 19, "y": 335}, "torso": {"x": 0, "y": 119}, "head": {"x": 70, "y": 0}, "pivF": [208, 152], "pivB": [42, 152], "hipF": [165, 350], "hipB": [85, 350], "elbF": [225, 260], "handF": [225, 367], "elbB": [24, 260], "handB": [24, 367], "kneeF": [173, 474], "footF": [173, 584], "kneeB": [74, 474], "footB": [74, 584]}, "nitty": {"w": 247, "h": 600, "neck": [123, 135], "armF": {"x": 165, "y": 140}, "armB": {"x": 0, "y": 140}, "legF": {"x": 123, "y": 338}, "legB": {"x": 8, "y": 338}, "torso": {"x": 0, "y": 132}, "head": {"x": 73, "y": 0}, "pivF": [198, 168], "pivB": [49, 168], "hipF": [158, 355], "hipB": [88, 355], "elbF": [219, 270], "handF": [219, 372], "elbB": [28, 270], "handB": [28, 372], "kneeF": [167, 477], "footF": [167, 584], "kneeB": [71, 477], "footB": [71, 584]}, "drew": {"w": 178, "h": 600, "neck": [89, 113], "armF": {"x": 122, "y": 120}, "armB": {"x": 0, "y": 123}, "legF": {"x": 89, "y": 315}, "legB": {"x": 11, "y": 315}, "torso": {"x": 0, "y": 111}, "head": {"x": 49, "y": 0}, "pivF": [150, 140], "pivB": [28, 140], "hipF": [116, 330], "hipB": [62, 330], "elbF": [159, 239], "handF": [159, 337], "elbB": [18, 239], "handB": [18, 337], "kneeF": [126, 464], "footF": [126, 584], "kneeB": [53, 464], "footB": [53, 584]}, "waun": {"w": 206, "h": 600, "neck": [103, 145], "armF": {"x": 165, "y": 140}, "armB": {"x": 0, "y": 140}, "legF": {"x": 103, "y": 330}, "legB": {"x": 10, "y": 330}, "torso": {"x": 25, "y": 129}, "head": {"x": 41, "y": 0}, "pivF": [175, 165], "pivB": [31, 165], "hipF": [134, 345], "hipB": [72, 345], "elbF": [184, 262], "handF": [184, 357], "elbB": [23, 261], "handB": [23, 356], "kneeF": [150, 472], "footF": [150, 584], "kneeB": [58, 472], "footB": [58, 584]}, "jordan": {"w": 246, "h": 600, "neck": [123, 128], "armF": {"x": 170, "y": 118}, "armB": {"x": 0, "y": 118}, "legF": {"x": 123, "y": 320}, "legB": {"x": 16, "y": 320}, "torso": {"x": 0, "y": 31}, "head": {"x": 78, "y": 0}, "pivF": [205, 155], "pivB": [41, 155], "hipF": [161, 335], "hipB": [85, 335], "elbF": [218, 260], "handF": [218, 365], "elbB": [27, 260], "handB": [27, 365], "kneeF": [172, 467], "footF": [172, 584], "kneeB": [72, 467], "footB": [72, 584]}, "deno": {"w": 201, "h": 600, "neck": [100, 130], "armF": {"x": 140, "y": 119}, "armB": {"x": 0, "y": 119}, "legF": {"x": 100, "y": 318}, "legB": {"x": 1, "y": 318}, "torso": {"x": 0, "y": 25}, "head": {"x": 52, "y": 0}, "pivF": [172, 150], "pivB": [29, 150], "hipF": [130, 335], "hipB": [70, 335], "elbF": [181, 255], "handF": [181, 360], "elbB": [19, 255], "handB": [19, 360], "kneeF": [142, 467], "footF": [142, 584], "kneeB": [58, 467], "footB": [58, 584]}, "sub": {"w": 221, "h": 600, "neck": [110, 133], "armF": {"x": 155, "y": 127}, "armB": {"x": 0, "y": 127}, "legF": {"x": 110, "y": 322}, "legB": {"x": 11, "y": 322}, "torso": {"x": 0, "y": 43}, "head": {"x": 59, "y": 0}, "pivF": [185, 155], "pivB": [36, 155], "hipF": [142, 338], "hipB": [78, 338], "elbF": [197, 261], "handF": [197, 367], "elbB": [23, 261], "handB": [23, 367], "kneeF": [157, 468], "footF": [157, 584], "kneeB": [69, 468], "footB": [69, 584]}};
@@ -253,10 +253,10 @@ const keys = {}, latch = {};
 window.addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat) toggleSetting('music'); keys[e.code] = true; latch[e.code] = true; audio(); if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault(); onKeyMenu(e.code); });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 const KEYMAP = [
-  { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], punch: ['KeyF'], kick: ['KeyG'], special: ['KeyH'], dodge: ['KeyJ'] },
-  { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], punch: ['Comma', 'Numpad1', 'KeyK'], kick: ['Period', 'Numpad2', 'KeyL'], special: ['Slash', 'Numpad3', 'Semicolon'], dodge: ['Quote', 'Numpad4'] },
+  { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], punch: ['KeyF'], kick: ['KeyG'], special: ['KeyH'], block: ['KeyJ'] },
+  { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], punch: ['Comma', 'Numpad1', 'KeyK'], kick: ['Period', 'Numpad2', 'KeyL'], special: ['Slash', 'Numpad3', 'Semicolon'], block: ['Quote', 'Numpad4'] },
 ];
-const touchState = { left: false, right: false, up: false, down: false, punch: false, kick: false, special: false, dodge: false }, touchLatch = {};
+const touchState = { left: false, right: false, up: false, down: false, punch: false, kick: false, special: false, block: false }, touchLatch = {};
 function readInput(i) {
   const m = KEYMAP[i], o = {};
   for (const k in m) o[k] = m[k].some(c => keys[c] || latch[c]);
@@ -768,7 +768,10 @@ function evadeKind(att, def, opt) { // returns the pop-up word when the hit miss
   if (def.state === 'bdash' && def.t < 12) return 'MISSED!';
   if (!['punch', 'kick', 'power'].includes(att.state) || opt.unblockable) return null;
   if (def.state === 'duck' && att.state !== 'kick' && att.atk !== 'upper' && !att.air) return 'DUCKED!';
-  if (def.state === 'dodge' && def.t >= 1 && def.t <= 16 && att.atk !== 'lunge') return 'DODGED!';
+  if (def.state === 'dodge' && def.t >= 1 && def.t <= 16) {
+    if (def.dkind === 'back') return att.atk !== 'lunge' ? 'DODGED!' : null; // sway back: punches and kicks
+    return att.state !== 'kick' && att.atk !== 'upper' && !att.air ? (def.dkind === 'duck' ? 'DUCKED!' : 'SLIPPED!') : null; // duck / slip: punches only
+  }
   return null;
 }
 function threatened(f, opp) { // is something coming at me? (holding away from the opponent blocks it)
@@ -930,8 +933,14 @@ function updateFighter(f, opp, inp) {
     else if (f.onGround()) {
       const bk = f.dir > 0 ? 'left' : 'right', dbl = pressed(bk) && tick - f.lastBack < 14 && f.bdCd <= 0;
       if (pressed(bk)) f.lastBack = dbl ? -99 : tick;
-      if ((dbl || pressed('bdash')) && f.blind <= 0) { f.setState('bdash'); f.vx = -f.dir * 13; f.vy = -8; f.y -= 1; f.bdCd = 40; SFX.swing(); puff(f.x, f.y, 4, 20, f.dir * 2); } // quick jump back
-      else if (pressed('dodge') && f.blind <= 0) { f.setState('dodge'); f.vx = -f.dir * 3; SFX.swing(); } // sway back
+      const fk = f.dir > 0 ? 'right' : 'left';
+      if (inp.block && f.blind <= 0) { // holding BLOCK: guard up, directions dodge
+        if (pressed(bk)) { f.setState('dodge'); f.dkind = 'back'; f.vx = -f.dir * 3; SFX.swing(); }
+        else if (pressed('down')) { f.setState('dodge'); f.dkind = 'duck'; f.vx = 0; SFX.swing(); }
+        else if (pressed(fk)) { f.setState('dodge'); f.dkind = 'slip'; f.vx = f.dir * 4; SFX.swing(); }
+        else { if (f.state !== 'block') f.setState('block'); f.vx = 0; }
+      }
+      else if ((dbl || pressed('bdash')) && f.blind <= 0) { f.setState('bdash'); f.vx = -f.dir * 13; f.vy = -8; f.y -= 1; f.bdCd = 40; SFX.swing(); puff(f.x, f.y, 4, 20, f.dir * 2); } // quick jump back
       else if (inp.down && f.blind <= 0) { if (f.state !== 'duck') f.setState('duck'); f.vx = 0; } // duck under punches
       else if (inp[bk] && f.blind <= 0 && threatened(f, opp)) { if (f.state !== 'block') f.setState('block'); f.vx = 0; } // hold back to block
       else if (pressed('up') || (inp.up && f.state !== 'jump' && f.land <= 0 && f.t > 6)) { f.vy = -21; f.y -= 1; f.jumps = 1; f.vx = (inp.left ? -1 : inp.right ? 1 : 0) * spd * 1.45; f.setState('jump'); puff(f.x, f.y, 3, 18, 0); }
@@ -966,11 +975,11 @@ function updateFighter(f, opp, inp) {
     if (--f.stun <= 0 && f.onGround()) { f.setState('idle'); f.comboN = 0; }
   } else if (f.state === 'block') {
     if (f.stun > 0) { f.stun--; f.vx *= 0.8; }
-    if (!(f.backHeld && (threatened(f, opp) || f.t < 10)) && f.stun <= 0) f.setState('idle');
+    if (!(inp.block || (f.backHeld && (threatened(f, opp) || f.t < 10))) && f.stun <= 0) f.setState('idle');
   } else if (f.state === 'dodge') {
     f.vx *= 0.8;
     if (f.ctrT > 0 && pressed('punch')) doAttack('punch');
-    else if (f.t >= 24) f.setState('idle');
+    else if (f.t >= (f.dkind === 'back' ? 24 : 20)) f.setState(inp.block && f.onGround() ? 'block' : 'idle');
   } else if (f.state === 'bdash') {
     if (f.onGround() && f.t > 4) { f.vx = 0; f.land = 4; f.setState('idle'); }
   } else if (f.state === 'duck') {
@@ -1358,7 +1367,7 @@ function cpuInput(f, opp) {
     const spRange = { smash: 230, axe: 200, smoke: 900, steal: 260, teleport: 900, combo: 210, cash: 900, umbrella: 900, lid: 240, moneybag: 230, alien: 900, petals: 900, grenade: 650, dbluppercut: 230, laugh: 900, fireball: 900, dropkick: 330, clone: 900, cutlass: 240, briefcase: 240, bat: 250, cheesecake: 230, rage: 900, phantom: 900, boombox: 900, freeze: 900, flash: 700, mic: 330, sweep: 220, angel: 900, magicball: 900, drunk: 900 }[sp];
     if (ready && dist < spRange && Math.random() < lerp(0.25, 0.85, L)) ai.act = 'special';
     else if (dist < 240 && !oppAttacking && edge('punch') && Math.random() < lerp(0.04, 0.13, L)) { ai.hold = 34 + f.A.punch.start + f.A.punch.active + f.A.punch.rec; ai.t = 2; inp.punch = true; return inp; }
-    else if (oppAttacking && dist < 230 && Math.random() < lerp(0.2, 0.8, L)) { const r = Math.random(); ai.act = opp.state === 'punch' && opp.atk !== 'upper' && r < lerp(0.03, 0.25, L) ? 'down' : r < lerp(0.06, 0.45, L) ? 'dodge' : away; ai.t = 18; }
+    else if (oppAttacking && dist < 230 && Math.random() < lerp(0.2, 0.8, L)) { const r = Math.random(); ai.act = opp.state === 'punch' && opp.atk !== 'upper' && r < lerp(0.03, 0.25, L) ? 'bduck' : r < lerp(0.06, 0.45, L) ? 'sway' : r < 0.75 ? 'block' : away; ai.t = 18; }
     else if (dist < 150) ai.act = Math.random() < lerp(0.3, 0.6, L) ? 'punch' : Math.random() < 0.7 ? 'kick' : away;
     else if (dist < 220) ai.act = Math.random() < 0.3 ? 'lunge' : Math.random() < 0.4 ? 'kick' : toward;
     else if (dist < 430 && Math.random() < lerp(0.06, 0.2, L)) { ai.act = 'up'; ai.air = true; ai.dj = Math.random() < 0.55; } // jump in
@@ -1367,6 +1376,8 @@ function cpuInput(f, opp) {
   }
   if (ai.act === 'up') { if (edge('up')) inp.up = true; inp[toward] = true; ai.act = null; }
   else if (ai.act === 'lunge') { inp[toward] = true; if (edge('kick')) inp.kick = true; ai.act = null; }
+  else if (ai.act === 'sway') { inp.block = true; inp[away] = true; }
+  else if (ai.act === 'bduck') { inp.block = true; inp.down = true; }
   else if (ai.act) inp[ai.act] = true;
   return inp;
 }
@@ -1527,7 +1538,8 @@ function computeFramePose(f) {
       break;
     case 'block': p.frame = 4; if (f.stun > 0) p.ox = -6; break;
     case 'duck': p.frame = DF(f, 25, 4); if (!DF(f, 1, 0)) { p.sy = 0.7; p.sx = 1.06; p.lean = -3; } if (f.stun > 0) p.ox = -6; break;
-    case 'dodge': p.frame = DF(f, 24, 4); if (!DF(f, 1, 0)) { p.lean = -16; p.ox = -18; } else p.ox = -8 * ease(Math.min(1, t / 5)); if (f.ctrT > 0 && tick % 8 < 4) p.aura = '#7ff6ff'; break;
+    case 'dodge': if (f.dkind === 'back') { p.frame = DF(f, 24, 4); if (!DF(f, 1, 0)) { p.lean = -16; p.ox = -18; } else p.ox = -8 * ease(Math.min(1, t / 5)); }
+      else { p.frame = DF(f, 25, 4); if (!DF(f, 1, 0)) { p.sy = 0.75; p.sx = 1.05; } if (f.dkind === 'slip') { p.ox = 10 * ease(Math.min(1, t / 5)); p.lean = 4; } } if (f.ctrT > 0 && tick % 8 < 4) p.aura = '#7ff6ff'; break;
     case 'bdash': p.frame = DF(f, 26, PF(f, 13, 1)); if (!DF(f, 1, 0)) p.lean = -8; break;
     case 'punch': if (f.counter && f.atk === 'punch' && DF(f, 1, 0)) { const A = f.A.punch; p.frame = t <= A.start ? 25 : t <= A.start + A.active + 6 ? 27 : 25; p.ox = t > A.start ? 12 : 0; p.aura = t <= A.start + A.active ? '#ffcf2e' : null; break; }
       if (f.atk === 'upper') { const A = f.A.upper; // rising uppercut
@@ -2487,14 +2499,15 @@ function dummyInput(f, opp) {
   return n;
 }
 function drawMoveList() {
-  const f = P[0], st = styleOf(f), x = W - 440, y = 100;
-  ctx.save(); ctx.fillStyle = 'rgba(5,8,24,0.9)'; ctx.strokeStyle = f.c.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(x, y, 420, 540, 14); ctx.fill(); ctx.stroke(); ctx.restore();
+  const f = P[0], st = styleOf(f), x = W - 440, y = 90;
+  ctx.save(); ctx.fillStyle = 'rgba(5,8,24,0.9)'; ctx.strokeStyle = f.c.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(x, y, 420, 560, 14); ctx.fill(); ctx.stroke(); ctx.restore();
   txt(f.c.name, x + 210, y + 26, f.c.name.length > 18 ? 17 : 22, f.c.color, 'center', 4);
   const rows = [['COMBO', (st.combo || 'P P K').replace(/P/g, 'PUNCH').replace(/K/g, 'KICK')], ['SPECIAL  ·  ' + SPECIAL_LABEL[f.c.special], 'SPECIAL button with a full meter'],
     ['POWER PUNCH  ·  ' + ((st.power && st.power.name) || ''), 'HOLD PUNCH, then let go'], ['UPPERCUT', 'DOWN + PUNCH'], ['DASH KICK', 'FORWARD + KICK'], ['JUMP / DOUBLE JUMP', 'UP, then UP again in the air'],
-    ['BLOCK', 'HOLD BACK (away from them)'], ['DUCK', 'HOLD DOWN: punches miss, kicks still hit'], ['SWAY BACK', 'DODGE button: dodges punches and kicks'],
-    ['BACK DASH', 'TAP BACK TWICE: a quick jump back'], ['COUNTER', 'PUNCH right after a duck or dodge'], ['FINISHER  ·  ' + (st.finName || ''), 'Deciding round, meter 50+, then SPECIAL']];
-  rows.forEach(([a, b], i) => { const yy = y + 58 + i * 37; txt(a, x + 20, yy, a.length > 34 ? 13 : 15, '#ffcf2e', 'left', 3); txt(b, x + 20, yy + 18, 13, '#ddd', 'left', 3); });
+    ['BLOCK', 'HOLD BLOCK (holding back blocks too)'], ['DUCK', 'HOLD DOWN: punches miss, kicks still hit'], ['SWAY BACK', 'HOLD BLOCK + tap BACK: dodges punches and kicks'],
+    ['SLIP', 'HOLD BLOCK + tap DOWN or FORWARD: slips punches'],
+    ['BACK DASH', 'TAP BACK TWICE: a quick jump back'], ['COUNTER', 'PUNCH right after any dodge'], ['FINISHER  ·  ' + (st.finName || ''), 'Deciding round, meter 50+, then SPECIAL']];
+  rows.forEach(([a, b], i) => { const yy = y + 56 + i * 37; txt(a, x + 20, yy, a.length > 34 ? 13 : 15, '#ffcf2e', 'left', 3); txt(b, x + 20, yy + 18, 13, '#ddd', 'left', 3); });
 }
 function drawModeHUD() {
   if (scene !== 'fight') return;
