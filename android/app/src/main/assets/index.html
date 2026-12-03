@@ -432,7 +432,12 @@ const PERKS = [
 const perkOk = p => p.ok ? p.ok() : p.lv ? levelOf(PROF.xp).L >= p.lv : tierOf(ACH.find(a => a.id === p.ach)) > 0;
 const perkHow = p => p.how || 'REACH LEVEL ' + p.lv;
 if (SET.perk == null) SET.perk = SAVE.unlocked.shield && SET.shield !== false ? 'shield' : 'none';
-function curPerk() { const p = PERKS.find(q => q.id === SET.perk); return p && perkOk(p) ? p.id : 'none'; }
+function curPerk(side = 0) { const p = PERKS.find(q => q.id === (side ? SET.perk2 : SET.perk)); return p && perkOk(p) ? p.id : 'none'; }
+const perkName = id => { const p = PERKS.find(q => q.id === id); return p ? p.name : 'NO PERK'; };
+function perkFire(f, word, col, who) { // light up the perk icon, and say what happened (not too often)
+  if (!f) return; f.perkFlash = 40; const w = who || f;
+  if (word && !(f.perkPopT > 0)) { popText(word, w.x, w.y - w.height - 40, col || '#5ad1ff', 30, 50); f.perkPopT = 45; }
+}
 const snapProgress = () => ({ lv: levelOf(PROF.xp).L, tiers: ACH.map(tierOf), perks: PERKS.map(perkOk) });
 let toasts = [];
 function progressDone(before) {
@@ -786,7 +791,9 @@ function startMatch(a, b, keepStage) {
   vo(['name_' + a, 'versus', 'name_' + b], { rate: 1 });
   preloadFighter(a); preloadFighter(b); touchImg('stage_' + stage.id); if (story) touchImg('story_map');
   P = [new Fighter(a, 0, false), new Fighter(b, 1, mode === 1)];
-  for (const f of P) if (!f.cpu && !NET.on) { f.perk = curPerk(); if (f.perk === 'shield') f.shieldMax = f.shield = f.maxHp; }
+  for (const f of P) if (!f.cpu) {
+    f.perk = NET.on ? (f.side === NET.side ? curPerk(0) : (PERKS.some(p => p.id === NET.rPerk) ? NET.rPerk : 'none')) : curPerk(mode === 2 && f.side === 1 ? 1 : 0);
+    if (f.perk === 'shield') f.shieldMax = f.shield = f.maxHp; }
   if (surv && surv.shield != null && P[0].shieldMax) P[0].shield = surv.shield;
   P[0].mx = { perf: 0, fin: 0, combo: 0 };
   if (mode === 1 && !arc) P[1].lvl = { easy: 0.22, normal: 0.55, hard: 0.95 }[SET.diff];
@@ -795,6 +802,7 @@ function startMatch(a, b, keepStage) {
 function startRound() {
   const keepM = P.map(f => f.meter >= 100 && f.locked <= 0 ? 100 : 0);
   P.forEach((f, i) => { f.reset(); f.meter = keepM[i]; f.rageT = f.cloneT = f.drunkT = f.frozenT = f.poisonT = f.burnT = f.slowT = 0; }); projectiles = []; fin = null; finFx = []; particles = []; texts = [];
+  if (round === 1) P.forEach(f => { if (f.perk && f.perk !== 'none') f.perkBanner = 200; });
   roundTimer = 60 * FPS; phase = 'intro'; phaseT = 0; camKick = 0; slowmo = 0; camFocus = null;
   if (surv && surv.hp != null && P[0]) P[0].hp = Math.max(1, Math.min(P[0].maxHp, surv.hp));
 }
@@ -862,9 +870,10 @@ function attackHits(f, opp) {
   return null;
 }
 function hurt(f, d) { // the SHIELD bar soaks up damage before health
-  if (f.shield > 0) { const a = Math.min(f.shield, d); f.shield -= a; d -= a; if (f.shield <= 0) { f.shield = 0; popText('SHIELD BROKEN!', f.x, f.y - f.height - 60, '#5ad1ff', 40, 70); SFX.clang(); spark(f.x, f.y - f.height * 0.6, '#5ad1ff', 30, 14); } }
+  if (trn && d > 0.4) popText('-' + Math.round(d), f.x + rand(-30, 30), f.y - f.height - 8, f.shield > 0 ? '#5ad1ff' : '#ffffff', 26, 40); // training: damage numbers
+  if (f.shield > 0) { const a = Math.min(f.shield, d); f.shield -= a; d -= a; perkFire(f); if (f.shield <= 0) { f.shield = 0; popText('SHIELD BROKEN!', f.x, f.y - f.height - 60, '#5ad1ff', 40, 70); SFX.clang(); spark(f.x, f.y - f.height * 0.6, '#5ad1ff', 30, 14); } }
   f.hp -= d;
-  if (f.perk === 'secondwind' && !f.swUsed && f.hp > 0 && f.hp < f.maxHp * 0.15) { f.swUsed = true; f.hp += f.maxHp * 0.3; popText('SECOND WIND!', f.x, f.y - f.height - 70, '#5aff8a', 42, 80); spark(f.x, f.y - f.height * 0.5, '#5aff8a', 24, 10); SFX.confirm(); }
+  if (f.perk === 'secondwind' && !f.swUsed && f.hp > 0 && f.hp < f.maxHp * 0.15) { f.swUsed = true; f.hp += f.maxHp * 0.3; perkFire(f); popText('SECOND WIND!', f.x, f.y - f.height - 70, '#5aff8a', 42, 80); spark(f.x, f.y - f.height * 0.5, '#5aff8a', 24, 10); SFX.confirm(); }
 }
 function applyHit(att, def, dmg, opt = {}) {
   { const ev = evadeKind(att, def, opt); if (ev) { def.ctrT = 40; popText(ev, def.x, def.y - def.height - 30, '#7ff6ff', 38, 45); SFX.swing(); def.flash = 4; return; } }
@@ -873,13 +882,14 @@ function applyHit(att, def, dmg, opt = {}) {
   const facing = Math.sign(att.x - def.x) === def.dir;
   if (def.drunkT > 0 && !opt.unblockable && !opt.echo && dmg > 0 && Math.random() < 0.3) { popText('MISSED!', def.x, def.y - def.height - 30, '#ff8a8a', 28, 30); def.x += att.dir * 30; return; } // wobbly drunk dodge
   if (att.rageT > 0) dmg *= 1.35; if (att.drunkT > 0) dmg *= 1.2;
-  if (att.perk === 'heavyhands' && att.state === 'power') dmg *= 1.3; if (att.perk === 'firefists' && opt.meter !== 0) dmg *= 1.05;
+  if (att.perk === 'heavyhands' && att.state === 'power' && dmg > 0) { dmg *= 1.3; perkFire(att, 'HEAVY HANDS!', '#ff9d2e', def); spark(def.x, def.y - def.height * 0.6, '#ff9d2e', 22, 13); shake = Math.max(shake, 8); } if (att.perk === 'firefists' && opt.meter !== 0) dmg *= 1.05;
   if (opt.meter === 0 && att.state !== 'power' && !opt.echo) dmg *= att.c.sp || 1; // each fighter's special strength
   if (att.cloneT > 0 && !opt.echo && dmg > 0 && def.state !== 'ko') setTimeout(() => { if (def.state !== 'ko' && phase === 'fight') { applyHit(att, def, dmg * 0.5, { echo: true, stun: 8, kb: 3, meter: 0, color: '#ffd23a', at: { x: def.x - att.dir * 10, y: def.y - def.height * 0.6 } }); } }, 120);
   const blocking = def.onGround() && !opt.unblockable && def.blind <= 0 && facing && (def.state === 'block' || (def.state === 'dodge' && def.dkind === 'duck') || (def.backHeld && ['idle', 'walk'].includes(def.state))); // ducking also guards low against kicks
   const at = opt.at || { x: (att.x + def.x) / 2, y: def.y - def.height * 0.6 };
   if (blocking) {
     if (def.state !== 'block') def.setState('block');
+    if (def.perk === 'ironguard') { perkFire(def, 'IRON GUARD', '#d8e2f0'); spark(at.x, at.y, '#e6edf7', 16, 9); }
     hurt(def, dmg * 0.12 * (def.perk === 'ironguard' ? 0.35 : 1)); def.vx = att.dir * (def.perk === 'ironguard' ? 2 : 4); def.stun = 10; def.t = 0;
     if (def.locked <= 0) def.meter = Math.min(100, def.meter + 4);
     spark(at.x, at.y, '#8fd3ff', 8, 6); SFX.block(); hitstop = 3;
@@ -896,12 +906,14 @@ function applyHit(att, def, dmg, opt = {}) {
     else if (wasAir && def.comboN <= 5) { def.vy = Math.min(def.vy, -7); def.y -= 1; } // juggle: hits keep them floating (up to 5 hits, then they drop)
     def.flash = 6;
     if (def.locked <= 0) def.meter = Math.min(100, def.meter + 5);
-    if (att.locked <= 0) att.meter = Math.min(100, att.meter + (opt.meter || 8) * (att.c.meterK || 1) * (att.perk === 'overcharge' ? 1.25 : 1));
+    if (att.locked <= 0) att.meter = Math.min(100, att.meter + (opt.meter || 8) * (att.c.meterK || 1) * (att.perk === 'overcharge' ? 1.25 : 1)); if (att.perk === 'overcharge') att.perkFlash = Math.max(att.perkFlash || 0, 20);
     if (opt.light) { spark(at.x, at.y, opt.color || '#fff6a0', 5, 6); SFX.tick(); shake = Math.max(shake, 2); }
     else { spark(at.x, at.y, opt.color || '#fff6a0', opt.heavy ? 26 : 14, opt.heavy ? 14 : 9);
     (opt.heavy ? SFX.heavy : SFX.hit)(); hitstop = opt.heavy ? 10 : 4; if (opt.heavy) camKick = Math.max(camKick, 26); shake = Math.max(shake, opt.heavy ? 16 : 4); }
   }
-  if (opt.meter !== 0 && !opt.echo && def.state === 'hit') { if (att.perk === 'firefists') def.burnT = 100; if (att.perk === 'icefists') def.slowT = 100; }
+  if (opt.meter !== 0 && !opt.echo && def.state === 'hit') {
+    if (att.perk === 'firefists') { if (!(def.burnT > 0)) { perkFire(att, 'ON FIRE!', '#ff7a1f', def); spark(def.x, def.y - def.height * 0.5, '#ff7a1f', 20, 8); } else att.perkFlash = 30; def.burnT = 100; }
+    if (att.perk === 'icefists') { if (!(def.slowT > 0)) { perkFire(att, 'SLOWED!', '#9fe3ff', def); spark(def.x, def.y - def.height * 0.5, '#d9f6ff', 20, 7); } else att.perkFlash = 30; def.slowT = 100; } }
   if (trn && def === P[1]) { if (def.comboN > 1) { trn.hits = def.comboN; trn.dmg += dmg; } else { trn.hits = 1; trn.dmg = dmg; } }
   if (def.hp <= 0) { def.hp = 0; KO(def, att); }
 }
@@ -940,6 +952,8 @@ function updateFighter(f, opp, inp) {
   if (f.locked > 0) f.locked--;
   if (f.cigT > 0) f.cigT--;
   if (f.dizzy > 0) f.dizzy--;
+  if (f.perkFlash > 0) f.perkFlash--; if (f.perkPopT > 0) f.perkPopT--; if (f.perkBanner > 0) f.perkBanner--;
+  if (f.slowT > 0 && f.state !== 'ko' && tick % 9 === 0) particles.push({ kind: 'spark', x: f.x + rand(-30, 30), y: f.y - f.height * rand(0.1, 0.9), vx: 0, vy: -0.6, life: 26, max: 26, color: '#d9f6ff', size: 4 });
   if (f.slowT > 0) f.slowT--; if (f.ctrT > 0) f.ctrT--; if (f.bdCd > 0) f.bdCd--;
   f.backHeld = !!inp[f.dir > 0 ? 'left' : 'right'] && f.onGround();
   if (f.burnT > 0) { f.burnT--; f.hp = Math.max(1, f.hp - 0.05); if (f.burnT % 5 === 0) particles.push({ kind: 'spark', x: f.x + rand(-25, 25), y: f.y - f.height * rand(0.2, 0.8), vx: rand(-1, 1), vy: rand(-3, -1), life: 18, max: 18, color: Math.random() < 0.5 ? '#ff7a1f' : '#ffd23a' }); }
@@ -1927,6 +1941,15 @@ function drawSelPanel(side) {
   const sz = 262 * (locked ? 1.03 : 1), bob = Math.sin(tick * 0.06) * 2, px = cx - sz / 2, py = y + 92 + bob;
   ctx.save(); ctx.shadowColor = col; ctx.shadowBlur = locked ? 40 : 20; ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(px - 5, py - 5, sz + 10, sz + 10, 16); ctx.fill(); ctx.restore();
   drawFaceTile(id, px, py, sz, sz);
+  if (PERKS.some(perkOk) && !(mode === 1 && !left)) { // perk chip
+    const mine = !NET.on || who === NET.side, pk = NET.on && !mine ? (NET.rPerk || 'none') : curPerk(mode === 2 && !NET.on && !left ? 1 : 0), on = pk !== 'none';
+    const chx = px + 8, chy = py + sz - 46, chw = sz - 16;
+    ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.78)'; ctx.strokeStyle = on ? '#5ad1ff' : '#777'; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(chx, chy, chw, 40, 10); ctx.fill(); ctx.stroke(); ctx.restore();
+    drawIcon(on ? 'perk_' + pk : 'perk_locked', chx + 22, chy + 20, 32, !on);
+    txt(on ? perkName(pk) : 'NO PERK', chx + 44, chy + 15, pk.length > 9 ? 14 : 16, on ? '#5ad1ff' : '#aaa', 'left', 3);
+    txt(mine && !locked ? 'TAP TO CHANGE' : 'PERK', chx + 44, chy + 31, 10, '#bbb', 'left', 2);
+    if (mine && !locked) buttons.push({ x: chx, y: chy, w: chw, h: 40, fn: () => { perkPick = { side: NET.on ? 0 : left ? 0 : 1, idx: 0 }; SFX.select(); } });
+  }
   if (!drawPlate(id, cx, y + 404, 320, 96)) txt(c.name, cx, y + 404, 36, '#fff', 'center', 6);
   // stats as 10-block bars
   [['HEALTH', c.hp / 138, '#ff4d4d'], ['POWER', c.power / 1.42, '#ff9d2e'], ['SPEED', c.speed / 1.22, '#ffe14a']].forEach(([l, v, bc], k) => {
@@ -1939,6 +1962,39 @@ function drawSelPanel(side) {
   const vim = IMG[id + (left ? '_vsL' : '_vsR')]; if (vim && vim.width) { ctx.save(); ctx.beginPath(); ctx.roundRect(x + 18, sy + 4, 84, sh - 8, 8); ctx.clip(); drawTrim(trimmed(vim), x + 60, sy + sh + 2, 110, sh + 10); ctx.restore(); }
   txt('SPECIAL MOVE', x + 112, sy + 20, 13, '#ffcf2e', 'left', 3);
   const sl = SPECIAL_LABEL[c.special] || ''; txt(sl, x + 112, sy + 46, sl.length > 16 ? 17 : 21, '#fff', 'left', 4);
+}
+let perkPick = null;
+function perkChoose(id) {
+  const p = PERKS.find(q => q.id === id); if (id !== 'none' && (!p || !perkOk(p))) { SFX.block(); return; }
+  if (perkPick.side) SET.perk2 = id; else SET.perk = id; saveSet(); SFX.confirm(); perkPick = null; if (NET.on) netSelSend();
+}
+function drawPerkPicker() {
+  const side = perkPick.side, cur = curPerk(side), list = [{ id: 'none', name: 'NO PERK', desc: 'Fight with nothing extra' }, ...PERKS];
+  buttons.push({ x: 0, y: 0, w: W, h: H, fn: () => { perkPick = null; SFX.select(); } });
+  ctx.fillStyle = 'rgba(2,4,14,0.82)'; ctx.fillRect(0, 0, W, H);
+  const pw = 1000, ph = 560, x0 = (W - pw) / 2, y0 = (H - ph) / 2;
+  uiPanel(x0, y0, pw, ph, '#5ad1ff'); buttons.push({ x: x0, y: y0, w: pw, h: ph, fn: () => {} });
+  txt('CHOOSE A PERK' + (mode === 2 && !NET.on ? (side ? ' · PLAYER 2' : ' · PLAYER 1') : ''), W / 2, y0 + 42, 34, '#5ad1ff', 'center', 6);
+  txt('One perk per fight. The icon under your health bar lights up every time it works.', W / 2, y0 + 76, 15, '#ccc', 'center', 3);
+  list.forEach((p, i) => {
+    const cw = 226, ch = 210, x = x0 + 24 + (i % 4) * (cw + 12), y = y0 + 98 + Math.floor(i / 4) * (ch + 14), ok = p.id === 'none' || perkOk(p), sel = cur === p.id, hov = perkPick.idx === i && !isTouch;
+    ctx.save(); ctx.fillStyle = sel ? 'rgba(90,209,255,0.22)' : 'rgba(255,255,255,0.05)'; ctx.strokeStyle = sel ? '#5ad1ff' : hov ? '#fff' : 'rgba(255,255,255,0.18)'; ctx.lineWidth = sel || hov ? 4 : 2;
+    ctx.beginPath(); ctx.roundRect(x, y, cw, ch, 14); ctx.fill(); ctx.stroke(); ctx.restore();
+    drawIcon(p.id === 'none' ? 'perk_locked' : 'perk_' + p.id, x + cw / 2, y + 58, 84, !ok || p.id === 'none');
+    txt(p.name, x + cw / 2, y + 116, p.name.length > 10 ? 19 : 22, ok ? '#fff' : '#888', 'center', 4);
+    wrapText(ok ? p.desc : 'LOCKED · ' + perkHow(p), x + cw / 2, y + 144, cw - 24, 14, ok ? '#cfe9ff' : '#ff9d6b', 18, 'center');
+    if (sel) txt('EQUIPPED', x + cw / 2, y + ch - 14, 13, '#5ad1ff', 'center', 3);
+    buttons.push({ x, y, w: cw, h: ch, fn: () => perkChoose(p.id) });
+  });
+}
+function onKeyPerk(code) {
+  const n = PERKS.length + 1;
+  if (code === 'Escape') { perkPick = null; return; }
+  if (code === 'KeyA' || code === 'ArrowLeft') perkPick.idx = (perkPick.idx + n - 1) % n;
+  if (code === 'KeyD' || code === 'ArrowRight') perkPick.idx = (perkPick.idx + 1) % n;
+  if (code === 'KeyW' || code === 'ArrowUp' || code === 'KeyS' || code === 'ArrowDown') perkPick.idx = (perkPick.idx + 4) % 8 % n;
+  if (['KeyF', 'Enter', 'Space'].includes(code)) perkChoose(perkPick.idx === 0 ? 'none' : PERKS[perkPick.idx - 1].id);
+  SFX.select();
 }
 function drawSelect() {
   const sb = IMG.selbg; if (!coverImg(sb)) { if (!titleBg) buildTitleBg(); ctx.drawImage(titleBg, 0, 0); }
@@ -1960,10 +2016,7 @@ function drawSelect() {
   if (mode === 1 && !surv && !trn) { const dy = 10, d = SET.diff; ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.strokeStyle = DIFF_COL[d]; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(dx, dy, 170, 58, 12); ctx.fill(); ctx.stroke(); ctx.restore();
     txt('◀ DIFFICULTY ▶', dx + 85, dy + 17, 12, '#bbb', 'center', 3); txt(d.toUpperCase(), dx + 85, dy + 42, 26, DIFF_COL[d], 'center', 4);
     buttons.push({ x: dx, y: dy, w: 170, h: 58, fn: cycleDiff }); dx += 180; }
-  if (PERKS.some(perkOk)) { const cp = curPerk(), p = PERKS.find(q => q.id === cp), dy = 10, col = p ? '#5ad1ff' : '#888';
-    uiPanel(dx, dy, 220, 58, col); drawIcon(p ? 'perk_' + p.id : 'perk_locked', dx + 28, dy + 29, 42, !p);
-    txt('PERK · TAP TO CHANGE', dx + 130, dy + 17, 10, '#bbb', 'center', 3); txt(p ? p.name : 'NONE', dx + 130, dy + 40, p && p.name.length > 10 ? 16 : 20, col, 'center', 4);
-    buttons.push({ x: dx, y: dy, w: 220, h: 58, fn: cyclePerk }); }
+
   // grid of faces, one page at a time
   for (let k = 0; k < SEL_PER; k++) {
     const i = selPage * SEL_PER + k, x = gx + (k % SEL_COLS) * 68, y = gy + Math.floor(k / SEL_COLS) * 68, tw = 62, th = 62;
@@ -1995,6 +2048,7 @@ function drawSelect() {
   const by = 652, bh = 54, items = [['BACK', selBack, false, 140], ['RANDOM', selRandom, false, 170], ['SELECT', selPick, true, 200]], tot = items.reduce((a, it) => a + it[3], 0) + 24;
   let bx = W / 2 - tot / 2; for (const [lb, fn, hot, bw] of items) { button(bx, by, bw, bh, lb, fn, hot, 26); bx += bw + 12; }
   if (!isTouch) txt(who === 0 || NET.on ? 'W A S D move · F pick · R random · ESC back' : mode === 1 ? 'pick the CPU: W A S D · F' : 'P2: arrow keys · , to pick', W / 2, 714, 12, '#bbb', 'center', 3);
+  if (perkPick) { drawPerkPicker(); return; }
   if (NET.on && sel.locked[0] && sel.locked[1]) { ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.75)'; ctx.beginPath(); ctx.roundRect(W / 2 - 300, 300, 600, 90, 14); ctx.fill(); ctx.restore(); txt(NET.role === 'host' ? 'BOTH READY!' : 'HOST IS PICKING THE STAGE…', W / 2, 345, 30, '#ffcf2e', 'center', 5); }
   if (NET.on) txt('ONLINE · ' + NET.ping + ' ms', W - 16, 62, 13, '#7dff7a', 'right', 3);
   if (selMsg && selMsg.t > 0) { selMsg.t--; ctx.save(); ctx.globalAlpha = Math.min(1, selMsg.t / 20); ctx.fillStyle = 'rgba(0,0,0,0.85)'; ctx.beginPath(); ctx.roundRect(W / 2 - 330, 166, 660, 32, 8); ctx.fill(); txt(selMsg.txt, W / 2, 183, 16, '#ffcf2e', 'center', 3); ctx.restore(); }
@@ -2255,9 +2309,15 @@ function drawHUD() {
     ctx.fillStyle = hg; ctx.fillRect(L ? bx + 460 - hw : bx, by, hw, 30);
     if (f.shieldMax) { const sw = 460 * f.shield / f.shieldMax; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(bx, by - 13, 460, 10); if (sw > 0) { ctx.save(); ctx.fillStyle = '#5ad1ff'; ctx.shadowColor = '#5ad1ff'; ctx.shadowBlur = 10; ctx.fillRect(L ? bx + 460 - sw : bx, by - 13, sw, 10); ctx.restore(); txt('SHIELD', L ? bx + 4 : bx + 456, by - 22, 13, '#5ad1ff', L ? 'left' : 'right', 3); } }
     txt(f.c.name, L ? bx : bx + 460, by + 52, 26, '#fff', L ? 'left' : 'right', 5);
+    if (f.perk && f.perk !== 'none') { const fl = (f.perkFlash || 0) / 40, sz = 30 * (1 + 0.45 * fl), ix = L ? bx + 16 : bx + 444, iy = by + 86;
+      ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.beginPath(); ctx.roundRect(L ? bx - 2 : bx + 460 - 210, iy - 18, 212, 36, 18); ctx.fill(); ctx.restore();
+      ctx.save(); if (fl > 0) { ctx.shadowColor = '#fff'; ctx.shadowBlur = 24 * fl; } drawIcon('perk_' + f.perk, ix, iy, sz); ctx.restore();
+      txt(perkName(f.perk), L ? bx + 38 : bx + 422, iy + 1, 16, fl > 0 ? '#fff' : '#5ad1ff', L ? 'left' : 'right', 3);
+      if (f.perkBanner > 0) { ctx.save(); ctx.globalAlpha = Math.min(1, f.perkBanner / 30); txt('PERK ON: ' + perkName(f.perk), L ? bx : bx + 460, iy + 40, 22, '#5ad1ff', L ? 'left' : 'right', 5); ctx.restore(); } }
     for (let i = 0; i < 2; i++) { ctx.fillStyle = i < f.wins ? '#ffd23a' : '#333'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(L ? bx + 440 - i * 26 : bx + 20 + i * 26, by + 52, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
     // special meter
     const mx = L ? 30 : W - 30 - 340, my = H - 46, full = f.meter >= 100 && f.locked <= 0;
+    if (f.perk === 'overcharge') { ctx.save(); ctx.shadowColor = '#3bf2ff'; ctx.shadowBlur = 10 + 16 * ((f.perkFlash || 0) / 40); ctx.fillStyle = '#3bf2ff'; ctx.fillRect(mx - 5, my - 5, 350, 28); ctx.restore(); }
     ctx.fillStyle = '#000'; ctx.fillRect(mx - 3, my - 3, 346, 24); ctx.fillStyle = '#222'; ctx.fillRect(mx, my, 340, 18);
     const mg = ctx.createLinearGradient(mx, 0, mx + 340, 0); mg.addColorStop(0, '#2a6bff'); mg.addColorStop(1, full ? (tick % 20 < 10 ? '#fff' : '#3bf2ff') : '#3bf2ff');
     ctx.fillStyle = f.locked > 0 ? '#555' : mg; const mw = 340 * f.meter / 100; ctx.fillRect(L ? mx : mx + 340 - mw, my, mw, 18);
@@ -2433,7 +2493,7 @@ function drawModeButtons(a) {
 }
 function openTitleMenu() { if (!titleMenu) { titleMenu = true; titleT = 0; SFX.confirm(); vo(['title']); } }
 
-function goSelect() { scene = 'select'; selPage = 0; sel = { cur: [0, 1], locked: [false, false] }; SFX.confirm(); vo(['choose']); }
+function goSelect() { scene = 'select'; selPage = 0; perkPick = null; sel = { cur: [0, 1], locked: [false, false] }; SFX.confirm(); vo(['choose']); }
 function wrap(s, x, y, maxW, size) {
   ctx.font = `${size}px "Arial", sans-serif`; const words = s.split(' '); let line = '', ly = y;
   ctx.fillStyle = '#ddd'; ctx.textAlign = 'center';
@@ -2470,6 +2530,8 @@ function onKeyMenu(code) {
   }
   if (scene === 'profile') { if (['Escape', 'Enter', 'KeyF', 'Space'].includes(code)) quitToTitle(); return; }
   if (scene === 'net') { onKeyNet(code); return; }
+  if (scene === 'select' && perkPick) { onKeyPerk(code); return; }
+  if (scene === 'select' && code === 'KeyP' && !NET.on && PERKS.some(perkOk)) { perkPick = { side: 0, idx: 0 }; return; }
   if (NET.on && scene === 'select') { netSelKey(code); return; }
   if (scene === 'select' && code === 'Escape') { selBack(); return; }
   if (scene === 'title' && !titleMenu) { if (['Enter', 'Space', 'KeyF', 'Comma'].includes(code)) openTitleMenu(); return; }
@@ -3861,10 +3923,21 @@ function sigOpen(id, onMsg, onOpen, onFail) {
   clearInterval(NET.hb); NET.hb = setInterval(() => { try { if (ws.readyState === 1) ws.send('{"type":"HEARTBEAT"}'); } catch (e) {} }, 5000);
 }
 function sigSend(type, payload, dst) { try { NET.ws && NET.ws.send(JSON.stringify({ type, payload, dst })); } catch (e) {} }
-function netPC() {
+// Relay for phones that can't reach each other directly (cell data, strict routers). Paste a free Open Relay key here.
+const NET_TURN_KEY = '';
+let NET_ICE = null;
+async function netIce() {
+  const base = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+  if (NET_ICE) return NET_ICE; if (!NET_TURN_KEY) return base;
+  try { const ctl = new AbortController(); setTimeout(() => ctl.abort(), 4000);
+    const r = await fetch('https://openrelayproject.metered.ca/api/v1/turn/credentials?apiKey=' + NET_TURN_KEY, { signal: ctl.signal });
+    const t = await r.json(); if (Array.isArray(t) && t.length) NET_ICE = base.concat(t); } catch (e) {}
+  return NET_ICE || base;
+}
+function netPC(ice) {
   if (typeof RTCPeerConnection === 'undefined') { netFail('THIS DEVICE CAN\'T DO 2-PHONE PLAY'); return null; }
-  const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] });
-  NET.pc = pc; NET.pend = [];
+  const pc = new RTCPeerConnection({ iceServers: ice || [{ urls: 'stun:stun.l.google.com:19302' }] });
+  NET.pc = pc; NET.pend = NET.pend || [];
   pc.onicecandidate = e => { if (e.candidate && NET.peer) sigSend('CANDIDATE', { candidate: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }, NET.peer); };
   pc.onconnectionstatechange = () => { const s = pc.connectionState; if (s === 'failed') netDrop(NET.dc ? 'CONNECTION LOST' : 'COULDN\'T CONNECT — TRY THE SAME WI-FI'); };
   return pc;
@@ -3884,13 +3957,13 @@ function openNetMenu() { netReset(); scene = 'net'; NET.ui = 'menu'; phaseT = 0;
 function netReset() {
   clearTimeout(NET.timer); clearInterval(NET.hb);
   try { NET.dc && NET.dc.close(); } catch (e) {} try { NET.pc && NET.pc.close(); } catch (e) {} try { NET.ws && NET.ws.close(); } catch (e) {}
-  Object.assign(NET, { on: false, role: null, dc: null, pc: null, ws: null, peer: null, status: '', err: '', q: [], snd: [], rIn: 0, rHeld: 0, lastIn: -1 });
+  Object.assign(NET, { on: false, role: null, dc: null, pc: null, ws: null, peer: null, status: '', err: '', q: [], snd: [], pend: [], rIn: 0, rHeld: 0, lastIn: -1 });
 }
 function netHost(tries = 0) {
   netReset(); NET.role = 'host'; NET.side = 0; NET.ui = 'host'; NET.code = netCode(); NET.status = 'CONNECTING TO MATCHMAKING…';
   sigOpen(NET_PREFIX + NET.code, async m => {
     if (m.type === 'OFFER' && !NET.peer) {
-      NET.peer = m.src; NET.status = 'PLAYER FOUND — CONNECTING…'; const pc = netPC(); if (!pc) return;
+      NET.peer = m.src; NET.status = 'PLAYER FOUND — CONNECTING…'; const pc = netPC(await netIce()); if (!pc) return;
       pc.ondatachannel = e => netWire(e.channel);
       try { await pc.setRemoteDescription(m.payload.sdp); await netFlush(); const a = await pc.createAnswer(); await pc.setLocalDescription(a); sigSend('ANSWER', { sdp: pc.localDescription.toJSON ? pc.localDescription.toJSON() : pc.localDescription }, NET.peer); }
       catch (e) { netFail('COULDN\'T CONNECT'); }
@@ -3906,7 +3979,7 @@ function netJoin() {
     else if (m.type === 'CANDIDATE') netCand(m.payload.candidate);
     else if (m.type === 'EXPIRE') netFail('NO GAME FOUND WITH CODE ' + code);
   }, async () => {
-    const pc = netPC(); if (!pc) return;
+    const pc = netPC(await netIce()); if (!pc) return;
     netWire(pc.createDataChannel('game', { ordered: true }));
     try { const o = await pc.createOffer(); await pc.setLocalDescription(o); sigSend('OFFER', { sdp: pc.localDescription.toJSON ? pc.localDescription.toJSON() : pc.localDescription, type: 'data', connectionId: 'tbc' }, NET.peer); }
     catch (e) { netFail('COULDN\'T CONNECT'); }
@@ -3917,11 +3990,11 @@ function netJoin() {
 function netFail(why) { const ui = NET.ui, typed = NET.typed; netReset(); NET.ui = ui; NET.typed = typed; NET.err = why; NET.status = ''; if (scene !== 'net') { scene = 'net'; } SFX.block(); }
 function netDrop(why) { netReset(); scene = 'net'; NET.ui = 'msg'; NET.err = why; paused = null; SFX.block(); }
 function netLeave() { netSend({ t: 'bye' }); netReset(); paused = null; quitToTitle(); }
-function netConnected() { NET.on = true; NET.status = ''; NET.err = ''; mode = 2; arc = surv = trn = story = mg = null; SFX.confirm(); vo(['versus']); goSelect(); NET.pingT = 0; }
+function netConnected() { setTimeout(netSelSend, 300); NET.on = true; NET.status = ''; NET.err = ''; mode = 2; arc = surv = trn = story = mg = null; SFX.confirm(); vo(['versus']); goSelect(); NET.pingT = 0; }
 
 // --- messages ---
 function netRecv(m) {
-  if (m.t === 'sel') { const o = 1 - NET.side; sel.cur[o] = m.cur; const was = sel.locked[o]; sel.locked[o] = m.locked; if (m.locked && !was) { SFX.confirm(); vo(['name_' + ORDER[m.cur]]); } netBothLocked(); }
+  if (m.t === 'sel') { const o = 1 - NET.side; NET.rPerk = m.perk || 'none'; sel.cur[o] = m.cur; const was = sel.locked[o]; sel.locked[o] = m.locked; if (m.locked && !was) { SFX.confirm(); vo(['name_' + ORDER[m.cur]]); } netBothLocked(); }
   else if (m.t === 'in') { NET.rIn |= m.b; NET.rHeld = m.b; }
   else if (m.t === 'st') NET.q.push(m);
   else if (m.t === 'start') { const st = STAGES.find(s => s.id === m.stage); if (st) stage = st; mode = 2; NET.q = []; startMatch(m.a, m.b, true); }
@@ -3931,7 +4004,7 @@ function netRecv(m) {
   else if (m.t === 'pong') NET.ping = Math.round(performance.now() - m.ts);
   else if (m.t === 'bye') netDrop('YOUR OPPONENT LEFT');
 }
-function netSelSend() { netSend({ t: 'sel', cur: sel.cur[NET.side], locked: sel.locked[NET.side] }); }
+function netSelSend() { netSend({ t: 'sel', cur: sel.cur[NET.side], locked: sel.locked[NET.side], perk: curPerk(0) }); }
 function netBothLocked() { if (NET.role === 'host' && sel.locked[0] && sel.locked[1] && scene === 'select') setTimeout(() => { if (NET.on && scene === 'select' && sel.locked[0] && sel.locked[1]) goStageSelect(); }, 700); }
 function netTap(i) {
   const me = NET.side; if (sel.locked[me]) return;
