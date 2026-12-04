@@ -404,7 +404,7 @@ const DIFFS = ['easy', 'normal', 'hard'], DIFF_COL = { easy: '#7dff7a', normal: 
 const lockMsg = id => HIDDEN[id] === 'story' ? 'BEAT THEM IN STORY MODE TO UNLOCK' : HIDDEN[id] === 'streak' ? 'WIN 3 ARCADE FIGHTS IN A ROW ON HARD TO UNLOCK' : 'BEAT ARCADE ON ' + HIDDEN[id].toUpperCase() + ' TO UNLOCK THIS FIGHTER';
 const isUnlocked = id => !HIDDEN[id] || !!SAVE.unlocked[id];
 const SELO = () => ORDER; // the select grid always shows all 32 tiles; hidden fighters show as locked
-function saveGame() { try { localStorage.setItem('tbc_save', JSON.stringify(SAVE)); } catch (e) {} }
+function saveGame() { try { localStorage.setItem('tbc_save', JSON.stringify(SAVE)); } catch (e) {} try { acctSoon(); } catch (e) {} }
 // ---------- v3: player profile, levels, achievements, perks ----------
 const PROF = SAVE.prof = Object.assign({ xp: 0, fights: 0, wins: 0, losses: 0, streak: 0, bestStreak: 0, perfects: 0, finishers: 0, maxCombo: 0, clears: {}, noCont: 0, stagesWon: {}, survBest: 0, fw: {}, crewPts: 0, brClears: 0, brBest: 0 }, SAVE.prof || {});
 SAVE.daily = Object.assign({ date: '', done: false, streak: 0, best: 0 }, SAVE.daily || {});
@@ -674,7 +674,8 @@ const VO_TEXT = { title: 'Twin Bridge City. Street Legends!', choose: 'Choose yo
   fight: 'Fight!', ko: 'K.O.!', perfect: 'Perfect!', time: 'Time!', draw: 'Draw game', wins: 'wins!', continue: 'Continue?', game_over: 'Game over',
   next_challenger: 'Next challenger.', final_battle: 'Final battle.', champion: 'Congratulations. The city is yours.', nice_combo: 'Nice combo!', awesome: 'Awesome!',
   unbelievable: 'Unbelievable!', finish_em: "Finish 'em!", legendary: 'Legendary!', new_challenger: 'A new challenger has arrived!', stages_unlocked: 'New stages unlocked!', shield_unlocked: 'Shield unlocked!', level_up: 'Level up!', achievement: 'Achievement unlocked!', new_record: 'New record!',
-  easy: 'Easy', normal: 'Normal', hard: 'Hard mode' };
+  easy: 'Easy', normal: 'Normal', hard: 'Hard mode',
+  online: 'Online!', opponent_connected: 'Opponent connected!', you_win: 'You win!', you_lose: 'You lose!', rematch: 'Rematch!', tournament: 'Tournament!', party: 'Party tournament!', pass_phone: 'Pass the phone!', quarterfinal: 'Quarterfinal!', semifinal: 'Semifinal!', final: 'The final!', knocked_out: 'Knocked out!', cup_champion: 'Tournament champion!', bronze_cup: 'Bronze cup!', silver_cup: 'Silver cup!', gold_cup: 'Gold cup!', platinum_cup: 'Platinum cup!', side_games: 'Side games!', bmx_ride: 'B M X ride!', the_lift: 'The lift!', the_booth: 'The booth!', the_cypher: 'The cypher!', busted: 'Busted!', you_did_it: 'You did it!', break_it: 'Break it!', smashed: 'Smashed!', perfect_smash: 'Perfect smash!', unbreakable: 'Unbreakable!', out_of_hearts: 'Out of hearts!', car_smash: 'Car smash!', bonus_stage: 'Bonus stage!', totaled: 'Totaled!', survival: 'Survival!', boss_rush: 'Boss rush!', next_boss: 'Next boss!', daily_challenge: 'Daily challenge!', challenge_complete: 'Challenge complete!', counter: 'Counter!', cross_up: 'Cross up!', team_northend: 'Team North End!', team_southpark: 'Team South Park!', team_midtown: 'Team Midtown!', team_downtown: 'Team Downtown!', how_to_play: 'How to play.', settings: 'Settings.', welcome_back: 'Welcome back!', quick_fight: 'Quick fight!', leaderboards: 'Leaderboards!', crew_war: 'Crew war!', new_high_score: 'New high score!' };
 let voEnd = 0, voSrcs = [];
 function vo(keys, opt = {}) { // play your recorded clips if you have them all, otherwise the device voice says it
   if (!SET.voice) return;
@@ -726,9 +727,10 @@ function drawSettings() {
       if (t === 'vol') { ctx.fillStyle = '#333'; ctx.fillRect(x0 + 330, y + rh / 2 - 5, 200, 8); ctx.fillStyle = '#ffcf2e'; ctx.fillRect(x0 + 330, y + rh / 2 - 5, 200 * SET[row[0]], 8); } }
   });
   const by = y0 + SETTING_ROWS.length * rh + 14;
-  button(W / 2 - 420, by, 270, 60, 'HOW TO PLAY', () => openHowTo('settings'), false, 24);
-  button(W / 2 - 135, by, 270, 60, 'CREDITS', openCredits, false, 24);
-  button(W / 2 + 150, by, 270, 60, 'CONTROLLER', () => openHowTo('settings', 4), false, 24);
+  button(W / 2 - 420, by, 198, 60, 'ACCOUNT', () => openAccount(), true, 22);
+  button(W / 2 - 206, by, 198, 60, 'HOW TO PLAY', () => openHowTo('settings'), false, 20);
+  button(W / 2 + 8, by, 198, 60, 'CREDITS', openCredits, false, 22);
+  button(W / 2 + 222, by, 198, 60, 'CONTROLLER', () => openHowTo('settings', 4), false, 20);
 }
 function onKeySettings(code) {
   const n = SETTING_ROWS.length;
@@ -796,7 +798,7 @@ const ROUND_NAMES = ['QUARTERFINAL', 'SEMIFINAL', 'FINAL'];
 SAVE.tcups = SAVE.tcups || {}; SAVE.sg = SAVE.sg || {}; if (SAVE.cupOpen == null) SAVE.cupOpen = 0;
 let tmIdx = 0, partyN = 2;
 function drawPill(t, y = 22) { ctx.font = 'bold 20px Arial'; const w = ctx.measureText(t).width + 60; ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.78)'; ctx.strokeStyle = '#ffcf2e'; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(W / 2 - w / 2, y - 18, w, 36, 18); ctx.fill(); ctx.stroke(); ctx.restore(); txt(t, W / 2, y, 20, '#ffcf2e', 'center', 0); }
-function openTournMenu() { scene = 'tournmenu'; phaseT = 0; tmIdx = Math.min(SAVE.cupOpen, 3); touchImg('bg_tournament', 'cup_0', 'cup_1', 'cup_2', 'cup_3', 'btn_tournament'); SFX.confirm(); }
+function openTournMenu() { vo(['tournament']); scene = 'tournmenu'; phaseT = 0; tmIdx = Math.min(SAVE.cupOpen, 3); touchImg('bg_tournament', 'cup_0', 'cup_1', 'cup_2', 'cup_3', 'btn_tournament'); SFX.confirm(); }
 function cupOpen(i) { return i <= SAVE.cupOpen; }
 function tournGo(i) {
   if (i < 4) { if (!cupOpen(i)) { SFX.block(); titleMsg = null; tourn = null; tmMsg = { t: 120, txt: 'Win the ' + CUPS[i - 1].name + ' CUP first' }; return; } tourn = { pending: true, cup: i }; }
@@ -837,7 +839,7 @@ function drawTournSelBanner() { const t = tourn; drawPill(t.party ? 'PARTY TOURN
 function tournPicked(id) {
   const t = tourn; if (!t) return;
   if (!t.party) { beginTourn(id); return; }
-  t.picks.push(id); if (t.picks.length < t.n) { goSelect(); return; }
+  t.picks.push(id); if (t.picks.length < t.n) { goSelect(); vo(['pass_phone']); return; }
   beginTourn();
 }
 function beginTourn(me) {
@@ -848,7 +850,7 @@ function beginTourn(me) {
   const order = shuffle(e);
   tourn = { cup: old.cup, party, n: old.n, picks: old.picks, me: party ? null : humans[0], e: order, tiers: [order.map((_, i) => i), [null, null, null, null], [null, null], [null]], out: false, last: null };
   for (const x of order) preloadFighter(x.id);
-  mode = 1; NET.split = false; scene = 'bracket'; phaseT = 0; SFX.gong(); vo(['next_challenger']);
+  mode = 1; NET.split = false; scene = 'bracket'; phaseT = 0; SFX.gong(); vo([party ? 'party' : 'quarterfinal']);
 }
 function tournFind() { const T = tourn.tiers; for (let r = 0; r < 3; r++) for (let j = 0; j < T[r].length / 2; j++) { const a = T[r][2 * j], b = T[r][2 * j + 1]; if (a != null && b != null && T[r + 1][j] == null) return [r, j]; } return null; }
 function tournResolve(r, j, w) { const T = tourn.tiers, win = T[r][2 * j + w], lose = T[r][2 * j + 1 - w]; T[r + 1][j] = win; tourn.last = { r, j, win, lose }; tourn.lost = tourn.lost || {}; tourn.lost[lose] = r; }
@@ -864,9 +866,9 @@ function tournFight() {
 function tournDone(w) {
   const t = tourn; if (!t.cur) return; const { r, j } = t.cur, si = P.indexOf(w), wi = t.flip ? 1 - si : si;
   tournResolve(r, j, wi); t.cur = null;
-  if (!t.party && t.e[t.tiers[r + 1][j]].h === 0) t.out = true;
+  if (!t.party && t.e[t.tiers[r + 1][j]].h === 0) { t.out = true; vo(['knocked_out'], { queue: true }); }
 }
-function tournAfter() { mode = 1; NET.split = false; if (tourn.tiers[3][0] != null) openCupCer(); else { scene = 'bracket'; phaseT = 0; } }
+function tournAfter() { mode = 1; NET.split = false; if (tourn.tiers[3][0] != null) openCupCer(); else { scene = 'bracket'; phaseT = 0; const m = tournFind(); if (m) vo([['quarterfinal', 'semifinal', 'final'][m[0]]]); } }
 function drawTournOver(w, rx) {
   const t = tourn, r = t.last ? t.last.r : 0, champ = t.tiers[3][0] != null;
   const wE = t.e[t.last.win];
@@ -927,7 +929,7 @@ function drawBracket() {
 // ---------- cup ceremony ----------
 function openCupCer() {
   const t = tourn; if (!t || scene === 'cupcer') return; scene = 'cupcer'; phaseT = 0; particles = []; const E = t.e[t.tiers[3][0]]; t.champ = E;
-  touchImg(E.id + '_victory'); SFX.gong(); vo(['name_' + E.id]);
+  touchImg(E.id + '_victory'); SFX.gong(); vo(['name_' + E.id, t.party ? 'cup_champion' : ['bronze_cup', 'silver_cup', 'gold_cup', 'platinum_cup'][t.cup]]);
   if (!t.rewarded) { t.rewarded = 1; const before = snapProgress(); PROF.tourns = (PROF.tourns || 0) + 1;
     if (E.h && !t.party) { const c = t.cup; t.xp = CUPS[c].xp; PROF.xp += t.xp; PROF.cups = PROF.cups || {}; PROF.cups[c] = (PROF.cups[c] || 0) + 1; SAVE.tcups[E.id] = Math.max(SAVE.tcups[E.id] ?? -1, c); if (c >= SAVE.cupOpen && c < 3) { SAVE.cupOpen = c + 1; t.unlocked = CUPS[c + 1].name; } if (SAVE.crew) PROF.crewPts = (PROF.crewPts || 0) + 50 * (c + 1); saveGame(); }
     if (E.h && t.party) { PROF.partyWins = (PROF.partyWins || 0) + 1; }
@@ -958,11 +960,11 @@ const SG_LIST = [
   ['car', 'CAR SMASH', 'Wreck the car before the clock hits zero.', 'car_1']];
 const SG_UNIT = { ride: 'CDS', lift: 'CHANCES LEFT', rhythm: 'METER', cypher: 'BARS WON', breakit: 'SMASHED', car: 'DAMAGE %' };
 let sgIdx = 0;
-function openSideMenu() { scene = 'sidemenu'; phaseT = 0; sg = null; mg = null; bk = null; mode = 1; SAVE.sgSeen = 1; saveGame(); touchImg(...SG_LIST.map(x => x[3])); SFX.confirm(); }
+function openSideMenu() { scene = 'sidemenu'; phaseT = 0; sg = null; mg = null; bk = null; mode = 1; SAVE.sgSeen = 1; saveGame(); touchImg(...SG_LIST.map(x => x[3])); SFX.confirm(); vo(['side_games']); }
 function sgRecord(k, win, score) { const r = SAVE.sg[k] = SAVE.sg[k] || { plays: 0, wins: 0, best: 0 }; r.plays++; if (win) r.wins++; const nb = score > r.best; r.best = Math.max(r.best, score); if (mg) mg.newBest = nb; PROF.xp += win ? 25 : 5; saveGame(); return score; }
 function sgPlay(k) {
   sg = null; bk = null;
-  if (['ride', 'lift', 'rhythm', 'cypher'].includes(k)) { startMini(k); mg.free = true; sg = { kind: k, mini: true }; return; }
+  if (['ride', 'lift', 'rhythm', 'cypher'].includes(k)) { startMini(k); mg.free = true; sg = { kind: k, mini: true }; vo([{ ride: 'bmx_ride', lift: 'the_lift', rhythm: 'the_booth', cypher: 'the_cypher' }[k]]); return; }
   if (k === 'breakit') { startBreak(); return; }
   if (k === 'car') { sg = { kind: 'car', pending: true }; mode = 1; goSelect(); }
 }
@@ -987,14 +989,14 @@ const BK_LV = [
   { name: 'WOOD BOARD', img: [2, 3], need: 0.55, sp: 0.02 }, { name: 'CINDER BLOCK', img: [0, 1], need: 0.7, sp: 0.026 },
   { name: 'STEEL DOOR', img: [4, 5], need: 0.8, sp: 0.032 }, { name: 'BRIDGE RAIL', img: [6, 7], need: 0.9, sp: 0.038 }];
 let bk = null, bkTap = false;
-function startBreak() { scene = 'breakit'; phaseT = 0; bkTap = false; const fid = favFighter() || 'clepto'; bk = { lvl: 0, lives: 3, p: 0, dir: 1, phase: 'aim', t: 0, fid, deb: [], fx: [], broke: [] }; sg = { kind: 'breakit' }; preloadFighter(fid); touchImg(fid + '_victory', ...BK_LV.flatMap(l => l.img.map(i => 'brk_' + i))); }
+function startBreak() { scene = 'breakit'; phaseT = 0; bkTap = false; const fid = favFighter() || 'clepto'; bk = { lvl: 0, lives: 3, p: 0, dir: 1, phase: 'aim', t: 0, fid, deb: [], fx: [], broke: [] }; sg = { kind: 'breakit' }; vo(['break_it']); preloadFighter(fid); touchImg(fid + '_victory', ...BK_LV.flatMap(l => l.img.map(i => 'brk_' + i))); }
 function updateBreak() {
   if (!bk) return; bk.t++; const L = BK_LV[Math.min(3, bk.lvl)], tap = bkTap; bkTap = false;
   if (bk.phase === 'aim') { bk.p += bk.dir * L.sp * (1 + 0.3 * Math.sin(bk.t * 0.05)); if (bk.p >= 1) { bk.p = 1; bk.dir = -1; } if (bk.p <= 0) { bk.p = 0; bk.dir = 1; } if (tap && bk.t > 12) { bk.phase = 'hit'; bk.t = 0; bk.pow = bk.p; bk.ok = bk.p >= L.need; SFX.swing(); } }
   else if (bk.phase === 'hit') {
-    if (bk.t === 14) { shake = bk.ok ? 18 : 8; if (bk.ok) { SFX.boom(); SFX.heavy(); bk.broke[bk.lvl] = 1; for (let i = 0; i < 26; i++) bk.deb.push({ x: 820 + rand(-60, 60), y: 420 + rand(-60, 60), vx: rand(-12, 12), vy: rand(-16, -4), r: rand(0, 6), vr: rand(-0.3, 0.3), s: rand(8, 22), c: ['#8a6a43', '#9a9a9a', '#6f7a86', '#c0c6cf'][bk.lvl] }); bk.fx.push({ t: 0, txt: bk.pow > 0.97 ? 'PERFECT SMASH!' : 'SMASHED!', c: '#ffcf2e' }); }
+    if (bk.t === 14) { shake = bk.ok ? 18 : 8; if (bk.ok) { SFX.boom(); SFX.heavy(); bk.broke[bk.lvl] = 1; for (let i = 0; i < 26; i++) bk.deb.push({ x: 820 + rand(-60, 60), y: 420 + rand(-60, 60), vx: rand(-12, 12), vy: rand(-16, -4), r: rand(0, 6), vr: rand(-0.3, 0.3), s: rand(8, 22), c: ['#8a6a43', '#9a9a9a', '#6f7a86', '#c0c6cf'][bk.lvl] }); bk.fx.push({ t: 0, txt: bk.pow > 0.97 ? 'PERFECT SMASH!' : 'SMASHED!', c: '#ffcf2e' }); vo([bk.pow > 0.97 ? 'perfect_smash' : 'smashed']); }
       else { SFX.block(); bk.lives--; bk.fx.push({ t: 0, txt: 'OUCH! NOT ENOUGH POWER', c: '#ff4d4d' }); } }
-    if (bk.t > 90) { if (bk.ok) bk.lvl++; if (bk.lvl >= 4 || bk.lives <= 0) { bk.phase = 'done'; bk.t = 0; bk.win = bk.lvl >= 4; sgRecord('breakit', bk.win, bk.lvl); if (bk.win) SFX.gong(); else SFX.ko(); } else { bk.phase = 'aim'; bk.t = 0; bk.p = 0; bk.dir = 1; } }
+    if (bk.t > 90) { if (bk.ok) bk.lvl++; if (bk.lvl >= 4 || bk.lives <= 0) { bk.phase = 'done'; bk.t = 0; bk.win = bk.lvl >= 4; sgRecord('breakit', bk.win, bk.lvl); if (bk.win) { SFX.gong(); vo(['unbreakable']); } else { SFX.ko(); vo(['out_of_hearts']); } } else { bk.phase = 'aim'; bk.t = 0; bk.p = 0; bk.dir = 1; } }
   }
   for (const d of bk.deb) { d.x += d.vx; d.y += d.vy; d.vy += 0.7; d.r += d.vr; } bk.deb = bk.deb.filter(d => d.y < H + 40);
   for (const f of bk.fx) f.t++; bk.fx = bk.fx.filter(f => f.t < 80); if (shake > 0) shake *= 0.85;
@@ -1036,7 +1038,7 @@ function startCar(me, fromArc) {
   sg = { kind: 'car', me, arc: !!fromArc, hp: 340, max: 340, done: 0, shk: 0, x: 900 };
   mode = 1; NET.split = false;
   const op = openStages().filter(s => s.id !== 'bridge'); stage = op[Math.floor(Math.random() * op.length)] || STAGES[0];
-  startMatch(me, me, true);
+  startMatch(me, me, true); vo([fromArc ? 'bonus_stage' : 'car_smash']);
   P[1].maxHp = P[1].hp = 99999; P[1].carDummy = true; P[1].lvl = 0; P[1].perk = 'none';
   touchImg('car_0', 'car_1', 'car_2', 'car_3');
   scene = 'fight'; startRound(); P[1].hp = P[1].maxHp;
@@ -1046,7 +1048,7 @@ function carTick() {
   const prev = sg.hp, st0 = carStage(); sg.hp = Math.max(0, sg.max - (f.maxHp - f.hp)); if (sg.hp < prev) sg.shk = 8; if (sg.shk > 0) sg.shk--;
   if (carStage() !== st0) { SFX.clang(); SFX.boom(); popText(['', 'DENTED!', 'WRECKED!', 'TOTALED!'][carStage()], sg.x, GROUND - 300, '#ffcf2e', 46, 70); shake = 14; }
   if (phase === 'fight' && !sg.done && (sg.hp <= 0 || roundTimer <= 1)) {
-    sg.done = 1; sg.win = sg.hp <= 0; sg.pct = Math.round(100 * (1 - sg.hp / sg.max)); sg.left = Math.ceil(roundTimer / FPS); SFX.ko(); if (sg.win) vo(['awesome']);
+    sg.done = 1; sg.win = sg.hp <= 0; sg.pct = Math.round(100 * (1 - sg.hp / sg.max)); sg.left = Math.ceil(roundTimer / FPS); SFX.ko(); vo([sg.win ? 'totaled' : 'time']);
     if (!sg.arc) sgRecord('car', sg.win, sg.pct); else { const before = snapProgress(); sg.xp = sg.win ? 100 + sg.left * 5 : Math.round(sg.pct / 2); PROF.xp += sg.xp; progressDone(before); }
     scene = 'carover'; phaseT = 0; return true;
   }
@@ -1093,6 +1095,199 @@ function onKeyV5(code) {
     if (ok) sgPlay(SG_LIST[sgIdx][0]);
   } else if (scene === 'breakit') { if (code === 'Escape') openSideMenu(); else if (ok) { if (bk.phase === 'done') { if (bk.t > 30) startBreak(); } else bkTap = true; } }
   else if (scene === 'carover') { if (phaseT > 30 && ok) { if (sg.arc) sgQuit(); else startCar(sg.me); } if (code === 'Escape') { if (sg.arc) sgQuit(); else openSideMenu(); } }
+}
+
+// ===================== ACCOUNTS, CLOUD SAVE + LEADERBOARDS (Firebase REST, no SDK) =====================
+const FB = { key: 'AIzaSyAjqVgDLyYUV4Hc2KehYRe5Yas-4JW-qZg', project: 'twin-bridge-city' };
+const FB_AUTH = 'https://identitytoolkit.googleapis.com/v1/accounts:', FB_TOK = 'https://securetoken.googleapis.com/v1/token?key=';
+const FB_DB = `https://firestore.googleapis.com/v1/projects/${FB.project}/databases/(default)/documents`;
+let ACCT = (() => { try { return JSON.parse(localStorage.getItem('tbc_acct')); } catch (e) { return null; } })();
+function acctSave() { try { if (ACCT) localStorage.setItem('tbc_acct', JSON.stringify(ACCT)); else localStorage.removeItem('tbc_acct'); } catch (e) {} }
+const FB_MSG = { EMAIL_EXISTS: 'That email already has an account. Tap SIGN IN instead.', EMAIL_NOT_FOUND: 'No account with that email.', INVALID_PASSWORD: 'Wrong password.',
+  INVALID_LOGIN_CREDENTIALS: 'Wrong email or password.', INVALID_EMAIL: "That email doesn't look right.", MISSING_PASSWORD: 'Type a password.', MISSING_EMAIL: 'Type your email.',
+  ADMIN_ONLY_OPERATION: "Guest play isn't switched on yet.", OPERATION_NOT_ALLOWED: "That sign-in type isn't switched on yet.", TOO_MANY_ATTEMPTS_TRY_LATER: 'Too many tries. Wait a minute and try again.',
+  CREDENTIAL_TOO_OLD_LOGIN_AGAIN: 'For safety, sign in again first.', TOKEN_EXPIRED: 'Please sign in again.', USER_DISABLED: 'This account is turned off.', PERMISSION_DENIED: "The server said no. Your game may need an update.",
+  FAILED_PRECONDITION: 'That username is taken.', ALREADY_EXISTS: 'That username is taken.', NETWORK: "Can't reach the server. Check your internet." };
+function fbErr(j) { const m = ((j && j.error && (j.error.status === 'PERMISSION_DENIED' || j.error.status === 'FAILED_PRECONDITION' || j.error.status === 'ALREADY_EXISTS' ? j.error.status : j.error.message)) || 'NETWORK').split(' : ')[0].trim(); return FB_MSG[m] || (m.startsWith('WEAK_PASSWORD') ? 'Password needs at least 6 characters.' : m.replace(/_/g, ' ').toLowerCase()); }
+async function fbFetch(url, opt) { let r; try { r = await fetch(url, opt); } catch (e) { throw new Error(FB_MSG.NETWORK); } const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(fbErr(j)); e.code = r.status; throw e; } return j; }
+const fbPost = (url, body) => fbFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+function setTok(j) { ACCT.idToken = j.idToken || j.id_token; ACCT.refresh = j.refreshToken || j.refresh_token; ACCT.exp = Date.now() + (+(j.expiresIn || j.expires_in || 3600) - 60) * 1000; ACCT.uid = j.localId || j.user_id || ACCT.uid; if (j.email) ACCT.email = j.email; }
+async function fbToken() {
+  if (!ACCT) return null; if (Date.now() < ACCT.exp) return ACCT.idToken;
+  const j = await fbFetch(FB_TOK + FB.key, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(ACCT.refresh) });
+  setTok(j); acctSave(); return ACCT.idToken;
+}
+function fsEnc(o) { const f = {}; for (const k in o) { const v = o[k]; f[k] = typeof v === 'number' ? { integerValue: String(Math.max(0, Math.round(v))) } : typeof v === 'boolean' ? { booleanValue: v } : { stringValue: String(v == null ? '' : v) }; } return { fields: f }; }
+function fsDec(d) { const o = {}; for (const k in (d && d.fields) || {}) { const v = d.fields[k]; o[k] = v.integerValue != null ? +v.integerValue : v.doubleValue != null ? +v.doubleValue : v.stringValue != null ? v.stringValue : v.booleanValue != null ? v.booleanValue : null; } return o; }
+async function fs(method, path, body, query = '') { const t = await fbToken().catch(() => null); return fbFetch(FB_DB + path + query, { method, headers: Object.assign({ 'Content-Type': 'application/json' }, t ? { Authorization: 'Bearer ' + t } : {}), body: body ? JSON.stringify(body) : undefined }); }
+// ---------- usernames ----------
+const BAD_WORDS = ['fuck', 'shit', 'bitch', 'cunt', 'nigg', 'nigga', 'fag', 'retard', 'whore', 'slut', 'dick', 'pussy', 'cock', 'kike', 'spic', 'chink', 'rape', 'nazi', 'hitler', 'porn', 'penis', 'vagina', 'asshole', 'bastard', 'twat', 'wank', 'coon', 'tranny', 'dyke', 'kkk', 'sex', 'anal', 'cum'];
+function nameProblem(n) {
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(n)) return 'Use 3 to 16 letters, numbers or _ (no spaces).';
+  const flat = n.toLowerCase().replace(/_/g, '').replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't').replace(/\$/g, 's');
+  if (BAD_WORDS.some(w => flat.includes(w))) return 'Pick a different name.';
+  if (/^(admin|moderator|official|twinbridge|anthropic|claude)/.test(flat)) return 'Pick a different name.';
+  return null;
+}
+async function nameFree(n) { try { await fs('GET', '/usernames/' + n.toLowerCase()); return false; } catch (e) { if (e.code === 404) return true; throw e; } }
+async function claimName(n) { await fs('PATCH', '/usernames/' + n.toLowerCase(), fsEnc({ uid: ACCT.uid }), '?currentDocument.exists=false'); }
+// ---------- sign up / in / out ----------
+async function acctGuest(name) {
+  const p = nameProblem(name); if (p) throw new Error(p); if (!(await nameFree(name))) throw new Error('That username is taken.');
+  const j = await fbPost(FB_AUTH + 'signUp?key=' + FB.key, { returnSecureToken: true });
+  ACCT = { guest: true, name }; setTok(j); acctSave(); await claimName(name); await acctPush(true); acctToast('WELCOME, ' + name.toUpperCase() + '!', 'You are on the leaderboards');
+}
+async function acctCreate(name, email, pass) {
+  const p = nameProblem(name); if (p) throw new Error(p); if (!(await nameFree(name))) throw new Error('That username is taken.');
+  const j = await fbPost(FB_AUTH + 'signUp?key=' + FB.key, { email, password: pass, returnSecureToken: true });
+  ACCT = { guest: false, name, email }; setTok(j); acctSave(); await claimName(name); await acctPush(true); acctToast('WELCOME, ' + name.toUpperCase() + '!', 'Account made. Your progress is backed up.');
+}
+async function acctSignIn(email, pass) {
+  const j = await fbPost(FB_AUTH + 'signInWithPassword?key=' + FB.key, { email, password: pass, returnSecureToken: true });
+  ACCT = { guest: false, email }; setTok(j);
+  const u = await fs('GET', '/users/' + ACCT.uid).catch(() => null); ACCT.name = u ? fsDec(u).name : email.split('@')[0]; acctSave();
+  const cs = await fs('GET', '/saves/' + ACCT.uid).catch(() => null);
+  if (cs) { const c = fsDec(cs); if ((c.xp || 0) > (PROF.xp || 0)) { acctUI.cloud = c; return 'cloud'; } }
+  await acctPush(true); acctToast('WELCOME BACK, ' + ACCT.name.toUpperCase() + '!', ''); vo(['welcome_back']); return 'ok';
+}
+async function acctLink(email, pass) { const t = await fbToken(); const j = await fbPost(FB_AUTH + 'update?key=' + FB.key, { idToken: t, email, password: pass, returnSecureToken: true }); setTok(j); ACCT.guest = false; ACCT.email = email; acctSave(); await acctPush(true); }
+async function acctReset(email) { await fbPost(FB_AUTH + 'sendOobCode?key=' + FB.key, { requestType: 'PASSWORD_RESET', email }); }
+function acctSignOut() { ACCT = null; acctSave(); lbCache = {}; }
+async function acctDelete() {
+  const name = ACCT.name; await fbToken();
+  await fs('DELETE', '/users/' + ACCT.uid).catch(() => {}); await fs('DELETE', '/saves/' + ACCT.uid).catch(() => {}); if (name) await fs('DELETE', '/usernames/' + name.toLowerCase()).catch(() => {});
+  await fbPost(FB_AUTH + 'delete?key=' + FB.key, { idToken: ACCT.idToken }); acctSignOut();
+}
+// ---------- stats + cloud save ----------
+function myStats() {
+  const cups = Object.values(PROF.cups || {}).reduce((a, b) => a + b, 0), sgb = k => ((SAVE.sg || {})[k] || {}).best || 0;
+  return { name: ACCT.name, crew: SAVE.crew || '', level: levelOf(PROF.xp).L, xp: PROF.xp || 0, wins: PROF.wins || 0, streak: PROF.bestStreak || 0, surv: PROF.survBest || 0, boss: PROF.brClears || 0,
+    daily: (SAVE.daily && SAVE.daily.best) || 0, combo: Math.min(200, PROF.maxCombo || 0), cups, car: Math.min(100, sgb('car')), breakit: Math.min(4, sgb('breakit')), crewPts: PROF.crewPts || 0, updated: Date.now() };
+}
+let acctLast = '', acctBusy = false, acctSaveT = 0, acctTimer = null;
+async function acctPush(force) {
+  if (!ACCT || !ACCT.name || acctBusy) return; const st = myStats(), sig = JSON.stringify(Object.assign({}, st, { updated: 0 }));
+  if (!force && sig === acctLast) return; acctBusy = true;
+  try {
+    await fs('PATCH', '/users/' + ACCT.uid, fsEnc(st)); acctLast = sig; lbCache = {};
+    if (force || Date.now() - acctSaveT > 60000) { acctSaveT = Date.now(); await fs('PATCH', '/saves/' + ACCT.uid, fsEnc({ data: JSON.stringify(SAVE), xp: PROF.xp || 0, updated: Date.now() })); }
+  } catch (e) { console.log('[acct] push failed', e.message); } finally { acctBusy = false; }
+}
+function acctSoon() { if (!ACCT) return; clearTimeout(acctTimer); acctTimer = setTimeout(() => acctPush(false), 4000); }
+function loadCloud(c) { try { localStorage.setItem('tbc_save', c.data); } catch (e) {} location.reload(); }
+function acctToast(head, sub) { toasts.push({ t: 0, icon: null, head, title: ACCT ? ACCT.name : '', sub, col: '#5ad1ff' }); }
+
+// ---------- account screen (an HTML form over the canvas, so phones show their keyboard) ----------
+const acctUI = { view: 'start', msg: '', busy: false, from: 'title', cloud: null, delSure: false };
+function openAccount(view) { acctUI.from = scene === 'account' ? acctUI.from : scene; acctUI.view = view || (ACCT ? 'manage' : 'start'); acctUI.msg = ''; acctUI.delSure = false; scene = 'account'; SFX.confirm(); acctRender(); }
+function closeAccount() { acctUI.vals = null; scene = acctUI.from && acctUI.from !== 'account' ? acctUI.from : 'title'; if (scene === 'title') titleMenu = true; acctHide(); SFX.select(); }
+function acctHide() { const el = document.getElementById('acct'); if (el) el.style.display = 'none'; }
+(function acctCss() { const st = document.createElement('style'); st.textContent = `
+#acct{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,520px);max-height:92vh;overflow:auto;background:rgba(6,10,28,.94);border:3px solid #ffcf2e;border-radius:18px;padding:18px 22px;color:#fff;font:16px Arial,sans-serif;z-index:50;display:none;box-shadow:0 0 40px rgba(0,0,0,.7)}
+#acct h2{margin:2px 0 6px;font:900 30px Arial;color:#ffcf2e;text-align:center;letter-spacing:1px} #acct p{margin:6px 0;color:#ddd;text-align:center;line-height:1.35}
+#acct input{display:block;width:100%;box-sizing:border-box;margin:8px 0;padding:12px;font-size:18px;border-radius:10px;border:2px solid #5ad1ff;background:#0b1430;color:#fff}
+#acct button{display:block;width:100%;margin:9px 0;padding:13px;font:900 19px Arial;border-radius:12px;border:3px solid #ffcf2e;background:#d6262b;color:#fff;cursor:pointer}
+#acct button.alt{background:#1b2547;border-color:#5ad1ff} #acct button.dim{background:transparent;border-color:#666;color:#bbb;font-size:16px} #acct button.red{background:#5a0c0c;border-color:#ff4d4d}
+#acct .msg{color:#ff8a8a;text-align:center;min-height:20px;font-weight:bold} #acct .ok{color:#7dff7a} #acct .row{display:flex;gap:10px} #acct .row button{flex:1}`; document.head.appendChild(st); })();
+function acctRender() {
+  let el = document.getElementById('acct'); if (!el) { el = document.createElement('div'); el.id = 'acct'; document.body.appendChild(el); el.addEventListener('pointerdown', e => e.stopPropagation()); el.addEventListener('keydown', e => e.stopPropagation()); }
+  const v = acctUI.view, A = ACCT, esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const inp = (id, ph, type = 'text', val = (acctUI.vals || {})[id] || '') => `<input id="${id}" type="${type}" placeholder="${ph}" value="${esc(val)}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="${id === 'a_name' ? 16 : 80}">`;
+  const btn = (act, label, cls = '') => `<button data-a="${act}" class="${cls}">${label}</button>`;
+  let h = '';
+  if (v === 'start') h = `<h2>MAKE YOUR NAME</h2><p>Pick a username to get on the leaderboards and rep your crew.</p>${inp('a_name', 'Username (3-16 letters, numbers or _)')}${btn('guest', 'PLAY AS GUEST')}<p>Guest is quick. Add an email later to keep your progress if you get a new phone.</p>${btn('toCreate', 'MAKE AN ACCOUNT WITH EMAIL', 'alt')}${btn('toSignin', 'I HAVE AN ACCOUNT · SIGN IN', 'alt')}${btn('close', 'NOT NOW', 'dim')}`;
+  else if (v === 'create') h = `<h2>MAKE AN ACCOUNT</h2>${inp('a_name', 'Username (3-16 letters, numbers or _)')}${inp('a_email', 'Email', 'email')}${inp('a_pass', 'Password (6+ characters)', 'password')}${btn('create', 'MAKE ACCOUNT')}${btn('toStart', 'BACK', 'dim')}`;
+  else if (v === 'signin') h = `<h2>SIGN IN</h2>${inp('a_email', 'Email', 'email')}${inp('a_pass', 'Password', 'password')}${btn('signin', 'SIGN IN')}${btn('forgot', 'FORGOT PASSWORD', 'alt')}${btn(A ? 'toManage' : 'toStart', 'BACK', 'dim')}`;
+  else if (v === 'link') h = `<h2>ADD AN EMAIL</h2><p>Keep <b>${esc(A && A.name)}</b> and all your progress. Sign in with this email on any phone.</p>${inp('a_email', 'Email', 'email')}${inp('a_pass', 'Password (6+ characters)', 'password')}${btn('link', 'SAVE')}${btn('toManage', 'BACK', 'dim')}`;
+  else if (v === 'cloud') { const c = acctUI.cloud || {}; h = `<h2>CLOUD SAVE FOUND</h2><p>Your account has a saved game at <b>level ${levelOf(c.xp || 0).L}</b>. This phone is at level ${levelOf(PROF.xp).L}.</p>${btn('loadCloud', 'LOAD MY CLOUD SAVE')}${btn('keepLocal', "KEEP THIS PHONE'S GAME", 'alt')}`; }
+  else if (v === 'manage') h = `<h2>${esc(A.name)}</h2><p>${A.guest ? 'GUEST PLAYER · progress is only on this phone' : 'Signed in as ' + esc(A.email) + ' · progress backed up'}</p>${A.guest ? btn('toLink', 'ADD AN EMAIL (KEEP MY PROGRESS)') : btn('backup', 'BACK UP NOW', 'alt')}${btn('boards', 'LEADERBOARDS', 'alt')}${btn('signout', 'SIGN OUT', 'dim')}${acctUI.delSure ? `<p class="msg">This deletes your username, scores and cloud save for good. The game on this phone stays.</p><div class="row">${btn('delete', 'YES, DELETE', 'red')}${btn('nodelete', 'CANCEL', 'dim')}</div>` : btn('askDelete', 'DELETE MY ACCOUNT', 'red')}${btn('close', 'DONE', 'dim')}`;
+  el.innerHTML = h + `<div class="msg ${acctUI.ok ? 'ok' : ''}">${esc(acctUI.busy ? 'One sec…' : acctUI.msg)}</div>`;
+  el.style.display = scene === 'account' ? 'block' : 'none';
+  el.querySelectorAll('button').forEach(b => b.onclick = () => acctAct(b.dataset.a));
+  el.querySelectorAll('input').forEach(i => i.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { const b = el.querySelector('button'); if (b) b.click(); } });
+}
+async function acctAct(a) {
+  const V = acctUI.vals = { a_name: '', a_email: '', a_pass: '' }; for (const k in V) { const e = document.getElementById(k); if (e) V[k] = e.value.trim(); }
+  const val = id => V[id], go = v => { acctUI.view = v; acctUI.msg = ''; acctUI.ok = false; acctRender(); };
+  if (acctUI.busy) return; SFX.select();
+  if (a === 'close') return closeAccount();
+  if (a.startsWith('to')) return go(a[2].toLowerCase() + a.slice(3));
+  if (a === 'boards') { acctHide(); openBoards(); return; }
+  if (a === 'askDelete' || a === 'nodelete') { acctUI.delSure = a === 'askDelete'; return acctRender(); }
+  if (a === 'signout') { if (ACCT.guest && !acctUI.outSure) { acctUI.outSure = true; acctUI.msg = "Guests can't sign back in. Tap SIGN OUT again to leave anyway, or ADD AN EMAIL first."; return acctRender(); } acctUI.outSure = false; acctSignOut(); return go('start'); }
+  if (a === 'loadCloud') return loadCloud(acctUI.cloud);
+  if (a === 'keepLocal') { acctPush(true); acctToast('WELCOME BACK, ' + ACCT.name.toUpperCase() + '!', ''); return closeAccount(); }
+  const run = async (fn, after) => { acctUI.busy = true; acctUI.msg = ''; acctRender(); try { const r = await fn(); acctUI.busy = false; after(r); } catch (e) { acctUI.busy = false; acctUI.ok = false; acctUI.msg = e.message; acctRender(); } };
+  if (a === 'guest') return run(() => acctGuest(val('a_name')), () => closeAccount());
+  if (a === 'create') return run(() => acctCreate(val('a_name'), val('a_email'), val('a_pass')), () => closeAccount());
+  if (a === 'signin') return run(() => acctSignIn(val('a_email'), val('a_pass')), r => r === 'cloud' ? go('cloud') : closeAccount());
+  if (a === 'link') return run(() => acctLink(val('a_email'), val('a_pass')), () => { go('manage'); acctUI.ok = true; acctUI.msg = 'Email saved. Your progress is backed up.'; acctRender(); });
+  if (a === 'forgot') return run(() => acctReset(val('a_email')), () => { acctUI.ok = true; acctUI.msg = 'Check your email for a reset link.'; acctRender(); });
+  if (a === 'backup') return run(() => acctPush(true), () => { acctUI.ok = true; acctUI.msg = 'Backed up!'; acctRender(); });
+  if (a === 'delete') return run(() => acctDelete(), () => { go('start'); acctUI.ok = true; acctUI.msg = 'Account deleted.'; acctRender(); });
+}
+function drawAccountBg() { if (!coverImg(IMG.bg_login) && !coverImg(IMG.selbg)) { ctx.fillStyle = '#05060f'; ctx.fillRect(0, 0, W, H); } ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 0, W, H); }
+
+// ---------- leaderboards ----------
+const BOARDS = [['xp', 'LEVEL', r => 'LV ' + r.level], ['wins', 'WINS', r => r.wins + ' WINS'], ['streak', 'WIN STREAK', r => r.streak + ' IN A ROW'], ['surv', 'SURVIVAL', r => r.surv + ' BEATEN'],
+  ['boss', 'BOSS RUSH', r => r.boss + ' CLEARS'], ['daily', 'DAILY STREAK', r => r.daily + ' DAYS'], ['combo', 'BEST COMBO', r => r.combo + ' HITS'], ['cups', 'CUPS', r => r.cups + ' CUPS'],
+  ['car', 'CAR SMASH', r => r.car + '%'], ['breakit', 'BREAK IT', r => r.breakit + '/4'], ['crew', 'CREW WAR', null]];
+let lbIdx = 0, lbCache = {}, lbPage = 0;
+function openBoards() { acctHide(); scene = 'boards'; phaseT = 0; lbPage = 0; SFX.confirm(); vo(['leaderboards']); for (const c of CREWS) touchImg('crest_' + c.id); if (ACCT) acctPush(false); lbLoad(); }
+async function lbLoad(force) {
+  const [field] = BOARDS[lbIdx], c = lbCache[field]; if (c && !force && (c.loading || Date.now() - c.t < 60000)) return;
+  const L = lbCache[field] = { loading: true, t: Date.now(), rows: [], err: '' };
+  try {
+    if (field === 'crew') {
+      L.rows = await Promise.all(CREWS.map(async cr => { const j = await fs('POST', ':runAggregationQuery', { structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: 'crew' }, op: 'EQUAL', value: { stringValue: cr.id } } } }, aggregations: [{ alias: 's', sum: { field: { fieldPath: 'crewPts' } } }, { alias: 'n', count: {} }] } });
+        const f = (j[0] && j[0].result && j[0].result.aggregateFields) || {}, num = x => x ? +(x.integerValue ?? x.doubleValue ?? 0) : 0; return { crew: cr, pts: num(f.s), n: num(f.n) }; }));
+      L.rows.sort((a, b) => b.pts - a.pts);
+    } else {
+      const j = await fs('POST', ':runQuery', { structuredQuery: { from: [{ collectionId: 'users' }], orderBy: [{ field: { fieldPath: field }, direction: 'DESCENDING' }], limit: 50 } });
+      L.rows = j.filter(x => x.document).map(x => Object.assign(fsDec(x.document), { uid: x.document.name.split('/').pop() }));
+      if (ACCT && ACCT.uid && !L.rows.some(r => r.uid === ACCT.uid)) { const mine = myStats()[field]; const k = await fs('POST', ':runAggregationQuery', { structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: field }, op: 'GREATER_THAN', value: { integerValue: String(mine) } } } }, aggregations: [{ alias: 'n', count: {} }] } }).catch(() => null); const n = k && k[0] && k[0].result && k[0].result.aggregateFields.n; L.mine = n ? +n.integerValue + 1 : null; }
+    }
+  } catch (e) { L.err = e.message; }
+  L.loading = false;
+}
+function drawBoards() {
+  ctx.fillStyle = '#05060f'; ctx.fillRect(0, 0, W, H); coverImg(IMG.bg_leaderboard, 0.6); ctx.fillStyle = 'rgba(2,4,14,0.5)'; ctx.fillRect(0, 0, W, H);
+  txt('LEADERBOARDS', W / 2, 50, 46, '#ffcf2e', 'center', 7);
+  button(16, 16, 140, 52, 'BACK', () => { scene = 'title'; titleMenu = true; SFX.select(); }, false, 24);
+  if (ACCT) button(W - 246, H - 60, 230, 48, ACCT.name.length > 11 ? ACCT.name.slice(0, 10) + '…' : ACCT.name, () => openAccount('manage'), false, 18);
+  else button(W - 276, H - 60, 260, 48, 'GET ON THE BOARD', () => openAccount('start'), true, 18);
+  // tabs
+  BOARDS.forEach(([f, name], i) => { const row = i < 6 ? 0 : 1, col = row ? i - 6 : i, n = row ? 5 : 6, w = 190, x = W / 2 - (n * (w + 8)) / 2 + col * (w + 8), y = 96 + row * 44, on = i === lbIdx;
+    ctx.save(); ctx.fillStyle = on ? '#ffcf2e' : 'rgba(0,0,0,0.65)'; ctx.strokeStyle = on ? '#fff' : (f === 'crew' ? '#7dff7a' : '#5ad1ff'); ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x, y, w, 36, 10); ctx.fill(); ctx.stroke(); ctx.restore();
+    txt(name, x + w / 2, y + 18, 16, on ? '#000' : '#fff', 'center', 0); buttons.push({ x, y, w, h: 36, fn: () => { lbIdx = i; lbPage = 0; SFX.select(); lbLoad(); } }); });
+  const [field, , fmt] = BOARDS[lbIdx], L = lbCache[field], px = W / 2 - 440, py = 196, pw = 880; uiPanel(px, py, pw, 470, field === 'crew' ? '#7dff7a' : '#ffcf2e');
+  if (!L || L.loading) { txt('LOADING…', W / 2, 420, 26, '#fff', 'center', 4); return; }
+  if (L.err) { wrapText(L.err, W / 2, 400, 700, 22, '#ff8a8a', 30, 'center'); button(W / 2 - 120, 470, 240, 56, 'TRY AGAIN', () => lbLoad(true), true, 22); return; }
+  if (field === 'crew') {
+    const mx = Math.max(1, ...L.rows.map(r => r.pts));
+    L.rows.forEach((r, i) => { const y = py + 40 + i * 104, mine = SAVE.crew === r.crew.id;
+      txt('#' + (i + 1), px + 50, y + 34, 36, i ? '#fff' : '#ffcf2e', 'center', 5); { const im = IMG['crest_' + r.crew.id]; if (im && im.width) { const k = 72 / Math.max(im.width, im.height); ctx.drawImage(im, px + 125 - im.width * k / 2, y + 36 - im.height * k / 2, im.width * k, im.height * k); } }
+      txt(r.crew.name, px + 180, y + 18, 24, r.crew.col, 'left', 4); txt(r.n + ' MEMBERS' + (mine ? '  ·  ★ YOUR CREW' : ''), px + 180, y + 50, 15, mine ? '#ffcf2e' : '#bbb', 'left', 3);
+      ctx.fillStyle = '#222'; ctx.fillRect(px + 470, y + 22, 300, 24); ctx.fillStyle = r.crew.col; ctx.fillRect(px + 470, y + 22, 300 * r.pts / mx, 24); txt(r.pts.toLocaleString() + ' PTS', px + 830, y + 34, 18, '#fff', 'center', 3); });
+    if (!SAVE.crew) txt('Join a crew from your PROFILE to put points on the board', W / 2, py + 450, 16, '#ccc', 'center', 3);
+    return;
+  }
+  if (!L.rows.length) { txt('NOBODY ON THIS BOARD YET. BE THE FIRST!', W / 2, 420, 22, '#fff', 'center', 4); return; }
+  const per = 9, pages = Math.ceil(L.rows.length / per); lbPage = clamp(lbPage, 0, pages - 1);
+  L.rows.slice(lbPage * per, lbPage * per + per).forEach((r, k) => { const i = lbPage * per + k, y = py + 26 + k * 46, mine = ACCT && r.uid === ACCT.uid, cr = crewOf(r.crew);
+    if (mine || k % 2 === 0) { ctx.fillStyle = mine ? 'rgba(255,207,46,0.25)' : 'rgba(255,255,255,0.05)'; ctx.fillRect(px + 14, y, pw - 28, 42); }
+    txt('#' + (i + 1), px + 60, y + 21, 22, i < 3 ? ['#ffcf2e', '#cfd8e6', '#d8894a'][i] : '#fff', 'center', 3);
+    if (cr) { ctx.fillStyle = cr.col; ctx.beginPath(); ctx.arc(px + 120, y + 21, 9, 0, Math.PI * 2); ctx.fill(); }
+    txt(r.name || '???', px + 144, y + 21, 22, mine ? '#ffcf2e' : '#fff', 'left', 3); txt('LV ' + (r.level || 1), px + 560, y + 21, 16, '#9fdcff', 'center', 3); txt(fmt(r), px + pw - 40, y + 21, 22, '#7dff7a', 'right', 3); });
+  if (pages > 1) { txt((lbPage + 1) + ' / ' + pages, W / 2, py + 446, 16, '#ccc', 'center', 3); if (lbPage > 0) button(px + 20, py + 424, 150, 40, '◀ PREV', () => lbPage--, false, 18); if (lbPage < pages - 1) button(px + pw - 170, py + 424, 150, 40, 'NEXT ▶', () => lbPage++, false, 18); }
+  if (ACCT && L.mine) txt('YOU: #' + L.mine + '  ·  ' + fmt(myStats()), W / 2, H - 30, 20, '#ffcf2e', 'center', 4);
+  else if (!ACCT) txt('Make a username to see where you rank', W / 2, H - 30, 18, '#ccc', 'center', 3);
+}
+function onKeyBoards(code) {
+  if (code === 'Escape') { scene = 'title'; titleMenu = true; return; }
+  if (code === 'KeyA' || code === 'ArrowLeft') { lbIdx = (lbIdx + BOARDS.length - 1) % BOARDS.length; lbPage = 0; lbLoad(); SFX.select(); }
+  if (code === 'KeyD' || code === 'ArrowRight') { lbIdx = (lbIdx + 1) % BOARDS.length; lbPage = 0; lbLoad(); SFX.select(); }
+  if (code === 'KeyS' || code === 'ArrowDown') lbPage++; if (code === 'KeyW' || code === 'ArrowUp') lbPage = Math.max(0, lbPage - 1);
 }
 
 // ===================== CONTROLLERS =====================
@@ -1528,7 +1723,7 @@ function updateFighter(f, opp, inp) {
       if (pt && opp.state !== 'ko') {
         f.hasHit = true;
         const fin = f.finisher, anti = f.atk === 'upper' && !opp.onGround();
-        if (f.counter) { popText('COUNTER!', opp.x, opp.y - opp.height - 60, '#ffcf2e', 48, 60); hitstop = Math.max(hitstop, 8); shake = Math.max(shake, 8); }
+        if (f.counter) { vo(['counter'], { queue: false }); popText('COUNTER!', opp.x, opp.y - opp.height - 60, '#ffcf2e', 48, 60); hitstop = Math.max(hitstop, 8); shake = Math.max(shake, 8); }
         applyHit(f, opp, A.dmg * f.c.power * (f.state === 'punch' ? st.p : st.k) * (f.hit2 ? 0.55 : 1) * (fin ? 1.35 : 1) * (anti ? 1.3 : 1) * (f.counter ? 1.5 : 1), { stun: A.stun + (fin ? 14 : 0) + (f.counter ? 10 : 0), kb: fin ? 15 : (['punch', 'kick'].includes(f.atk) ? A.kb * 0.6 : A.kb), launch: A.launch || (fin ? 8 : 0), heavy: fin || f.atk === 'upper', meter: A.meter, at: pt, color: FX_COLOR[st.fx] });
         styleHitFx(f, pt, fin);
         if (f.air) { f.vy = Math.min(f.vy, -5); } // bounce off them after a jump kick
@@ -1979,7 +2174,7 @@ function updateProjectiles() {
 function physics(f, opp) {
   if (f.state === 'special' && f.curSpecial === 'steal') {} // stays planted
   f.x += f.vx;
-  if (!f.onGround() || f.vy < 0) { f.vy += 0.9; f.y += f.vy; if (f.y >= GROUND) { if (f.vy > 6) { f.land = 8; if (f.state === 'jump' || f.air) puff(f.x, f.y, 3, 16, 0); } f.y = GROUND; f.vy = 0; f.flipJ = 0; if (f.state === 'jump') f.setState('idle'); } }
+  if (!f.onGround() || f.vy < 0) { f.vy += 0.9; f.y += f.vy; if (f.y >= GROUND) { if (f.vy > 6) { f.land = 8; if (f.state === 'jump' || f.air) puff(f.x, f.y, 3, 16, 0); } f.y = GROUND; f.vy = 0; if (f.flipJ && Math.sign(opp.x - f.x) !== f.flipJ) vo(['cross_up'], { queue: false }); f.flipJ = 0; if (f.state === 'jump') f.setState('idle'); } }
   if (f.flipJ) f.flipT = (f.flipT || 0) + 1;
   f.x = clamp(f.x, 70, W - 70);
 }
@@ -2937,6 +3132,7 @@ function drawTitle() {
     txt(isTouch ? 'TAP A MODE' : 'ARROWS / WASD to choose · F or ENTER to start', W / 2, 700, 16, '#ddd', 'center', 4);
     ctx.restore();
     drawProfileChip(16, 40); drawDailyChip(16, 128);
+    { const x = W - 316, y = SAVE.howto ? 128 : 190; button(x, y, 300, 44, '🏆 LEADERBOARDS', openBoards, false, 18); }
     if (!SAVE.howto) { const x = W - 316, y = 128; ctx.save(); ctx.globalAlpha = 0.75 + 0.25 * Math.sin(tick * 0.1); button(x, y, 300, 56, 'NEW? HOW TO PLAY', () => openHowTo('title'), true, 20); ctx.restore(); }
     if (titleMsg) { titleMsg.t++; const k = ease(Math.min(1, titleMsg.t / 12)); ctx.save(); ctx.globalAlpha = k; ctx.fillStyle = 'rgba(0,0,0,0.78)'; ctx.fillRect(0, 0, W, H);
       uiPanel(W / 2 - 330, 190, 660, 330, '#ffcf2e'); gfx('story', W / 2, 290, 420) || txt('STORY MODE', W / 2, 290, 60, '#ffcf2e', 'center', 8);
@@ -3014,7 +3210,7 @@ function drawModeButtons(a) {
     buttons.push({ x: cx - bw / 2 + 26, y: cy - bh / 2 + 8, w: bw - 52, h: bh - 16, fn: () => { menuIdx = i; startMode(MODE_IDX[i]); } });
   });
 }
-function openTitleMenu() { if (!titleMenu) { titleMenu = true; titleT = 0; SFX.confirm(); vo(['title']); } }
+function openTitleMenu() { if (!titleMenu) { titleMenu = true; titleT = 0; SFX.confirm(); vo(['title']); if (!ACCT && !SAVE.acctAsked) { SAVE.acctAsked = 1; saveGame(); setTimeout(() => { if (scene === 'title') openAccount('start'); }, 900); } } }
 
 function goSelect() { scene = 'select'; selPage = 0; perkPick = null; sel = { cur: [0, 1], locked: [false, false] }; SFX.confirm(); vo(['choose']); }
 function wrap(s, x, y, maxW, size) {
@@ -3058,6 +3254,8 @@ function onKeyMenu(code) {
   if (scene === 'daily') { if (code === 'Escape') quitToTitle(); if (['KeyF', 'Enter', 'Space'].includes(code)) dailyStart(); return; }
   if (scene === 'net') { onKeyNet(code); return; }
   if (scene === 'settings') { onKeySettings(code); return; }
+  if (scene === 'account') { if (code === 'Escape') closeAccount(); return; }
+  if (scene === 'boards') { onKeyBoards(code); return; }
   if (['tournmenu', 'bracket', 'cupcer', 'sidemenu', 'breakit', 'carover'].includes(scene)) { onKeyV5(code); return; }
   if (scene === 'howto') { onKeyHowTo(code); return; }
   if (scene === 'credits') { if (['Escape', 'Enter', 'KeyF'].includes(code)) { scene = credFrom === 'settings' ? 'settings' : 'title'; if (scene === 'title') titleMenu = true; } return; }
@@ -3373,11 +3571,11 @@ const BOSS_RUSH = ['kev', 'tp', 'frank', 'joe'], BOSS_STAGE = { kev: 'jail', tp:
 const bossRushMissing = () => ['kev', 'frank', 'joe'].filter(id => ROSTER[id] && !isUnlocked(id));
 const bossRushOk = () => bossRushMissing().length === 0;
 function beginSurvival(me) { surv = { me, n: 0, hp: null, shield: null, last: null, boss: !!(surv && surv.boss) }; survFight(); }
-function openSurvMenu() { scene = 'survmenu'; menuIdx2 = 0; phaseT = 0; touchImg('boss_rush_title', 'btn_survival'); SFX.confirm(); }
+function openSurvMenu() { scene = 'survmenu'; menuIdx2 = 0; phaseT = 0; touchImg('boss_rush_title', 'btn_survival'); SFX.confirm(); vo(['survival']); }
 let menuIdx2 = 0;
 function survMenuGo(i) {
   if (i === 1 && !bossRushOk()) { SFX.block(); selMsg = { txt: 'UNLOCK ' + bossRushMissing().map(id => ROSTER[id].name).join(', ') + ' FIRST', t: 160 }; return; }
-  mode = 1; surv = { pending: true, boss: i === 1 }; goSelect();
+  mode = 1; surv = { pending: true, boss: i === 1 }; goSelect(); if (i === 1) vo(['boss_rush']);
 }
 function drawSurvMenu() {
   if (!coverImg(IMG.selbg)) { if (!titleBg) buildTitleBg(); ctx.drawImage(titleBg, 0, 0); }
@@ -3406,7 +3604,7 @@ function drawSurvMenu() {
 }
 function survFight() {
   if (surv.boss) {
-    const opp = BOSS_RUSH[surv.n]; stage = STAGES.find(x => x.id === BOSS_STAGE[opp]) || stage; startMatch(surv.me, opp, true);
+    const opp = BOSS_RUSH[surv.n]; stage = STAGES.find(x => x.id === BOSS_STAGE[opp]) || stage; startMatch(surv.me, opp, true); if (surv.n > 0) vo(['next_boss', 'name_' + opp]);
     const cpu = P[1]; cpu.lvl = 0.95 + surv.n * 0.06; cpu.maxHp = Math.round(cpu.maxHp * (1.1 + surv.n * 0.05)); cpu.hp = cpu.maxHp; return;
   }
   const pool = ORDER.filter(x => x !== surv.me && x !== surv.last && isUnlocked(x)), opp = pool[Math.floor(Math.random() * pool.length)]; surv.last = opp;
@@ -3472,7 +3670,7 @@ function drawDailyChip(x, y) {
 function drawProfileChip(x, y) {
   const lv = levelOf(PROF.xp), r = rankOf(lv.L); uiPanel(x, y, 300, 80, RANKS[r][2]);
   drawIcon(rankImg(r), x + 42, y + 40, 68);
-  txt('LV ' + lv.L, x + 86, y + 24, 22, '#fff', 'left', 4); txt(RANKS[r][1], x + 86, y + 48, 16, RANKS[r][2], 'left', 3);
+  txt('LV ' + lv.L, x + 86, y + 24, 22, '#fff', 'left', 4); if (ACCT && ACCT.name) txt(ACCT.name.length > 11 ? ACCT.name.slice(0, 10) + '…' : ACCT.name, x + 160, y + 24, 16, '#ffcf2e', 'left', 3); txt(RANKS[r][1], x + 86, y + 48, 16, RANKS[r][2], 'left', 3);
   xpBar(x + 86, y + 62, 196, 8, lv);
   buttons.push({ x, y, w: 300, h: 80, fn: () => startMode(7) });
 }
@@ -3506,7 +3704,7 @@ function dailyToday() {
   if (SAVE.daily.date !== date) { SAVE.daily.date = date; SAVE.daily.done = false; }
   return { date, me, opp, stage: st.id, rule: rule.id, R: rule };
 }
-function openDaily() { const d = dailyToday(); scene = 'daily'; phaseT = 0; touchImg('bg_daily', d.me + '_tile', d.opp + '_tile'); SFX.confirm(); }
+function openDaily() { const d = dailyToday(); scene = 'daily'; phaseT = 0; touchImg('bg_daily', d.me + '_tile', d.opp + '_tile'); SFX.confirm(); vo(['daily_challenge']); }
 function dailyStart() {
   const d = dailyToday(); arc = surv = trn = story = null; mode = 1; daily = d; stage = STAGES.find(x => x.id === d.stage) || stage;
   startMatch(d.me, d.opp, true);
@@ -3516,7 +3714,7 @@ function dailyDone(w) {
   if (!daily) return; daily.won = w === P[0];
   if (daily.won && !SAVE.daily.done && SAVE.daily.date === daily.date) {
     const bp = snapProgress(); SAVE.daily.done = true; SAVE.daily.streak = SAVE.daily.last === dayStr(-1) ? SAVE.daily.streak + 1 : 1; SAVE.daily.last = daily.date; SAVE.daily.best = Math.max(SAVE.daily.best, SAVE.daily.streak);
-    daily.xp = 300 + 25 * Math.min(10, SAVE.daily.streak - 1); PROF.xp += daily.xp; if (SAVE.crew) PROF.crewPts += 50; daily.reward = true; progressDone(bp);
+    daily.xp = 300 + 25 * Math.min(10, SAVE.daily.streak - 1); PROF.xp += daily.xp; if (SAVE.crew) PROF.crewPts += 50; daily.reward = true; progressDone(bp); vo(['challenge_complete'], { queue: true });
   }
 }
 function drawDaily() {
@@ -3548,7 +3746,7 @@ function drawCrewPick() {
     if (on) { ctx.save(); ctx.fillStyle = c.col; ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(cx, cy, 150, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
     if (im && im.width) { const s = 250 / Math.max(im.width, im.height) * (on ? 1.06 : 1); ctx.drawImage(im, cx - im.width * s / 2, cy - im.height * s / 2, im.width * s, im.height * s); }
     txt(c.name, cx, cy + 165, 22, on ? c.col : '#fff', 'center', 4); if (on) txt('YOUR CREW', cx, cy + 192, 15, '#ffcf2e', 'center', 3);
-    buttons.push({ x: cx - 140, y: cy - 150, w: 280, h: 360, fn: () => { SAVE.crew = c.id; saveGame(); crewPick = false; SFX.confirm(); } }); });
+    buttons.push({ x: cx - 140, y: cy - 150, w: 280, h: 360, fn: () => { SAVE.crew = c.id; saveGame(); crewPick = false; SFX.confirm(); vo(['team_' + c.id]); } }); });
 }
 function favFighter() { const u = PROF.used || {}; let best = null, n = 0; for (const k in u) if (u[k] > n && ROSTER[k]) { best = k; n = u[k]; } return best || 'clepto'; }
 function drawProfile() {
@@ -3596,6 +3794,7 @@ function drawRecords() {
   ctx.fillStyle = '#05060f'; ctx.fillRect(0, 0, W, H); coverImg(IMG.bg_leaderboard, 0.6); ctx.fillStyle = 'rgba(2,4,14,0.4)'; ctx.fillRect(0, 0, W, H);
   button(16, 16, 140, 52, 'BACK', () => { scene = 'profile'; SFX.select(); }, false, 24);
   if (!gfx('leaderboard', W / 2, 60, 420)) txt('RECORDS', W / 2, 60, 48, '#ffcf2e', 'center', 7);
+  button(W - 276, 16, 260, 52, '🏆 ONLINE BOARDS', openBoards, true, 18);
   // podium: your top 3 fighters by wins
   const fw = PROF.fw || {}, top = Object.keys(fw).filter(k => ROSTER[k]).sort((a, b) => fw[b] - fw[a]).slice(0, 3);
   const pim = IMG.podium, pw = 560, px = 330, py = 560;
@@ -3852,6 +4051,7 @@ function startMini(kind) {
 }
 function cypherRound() { const o = [1, 2, 3]; for (let i = 2; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } mg.order = o; mg.pick = -1; mg.res = null; mg.rt = 0; }
 function mgFinish(win) { mg.done = win ? 1 : -1; mg.end = 0; if (win) { SFX.confirm(); } else { SFX.ko(); if (!mg.free) storyFail(); }
+  if (mg.free) vo([win ? 'you_did_it' : mg.kind === 'lift' ? 'busted' : 'game_over']);
   if (mg.free) mg.score = sgRecord(mg.kind, win, mg.kind === 'ride' ? mg.cds : mg.kind === 'lift' ? 3 - mg.caught : mg.kind === 'rhythm' ? Math.round(mg.meter) : mg.won); }
 function updateMini() {
   if (!mg) return; mg.t++;
@@ -4661,7 +4861,7 @@ function netWire(dc) {
 function netSend(m) { const dc = NET.dc; if (!dc || dc.readyState !== 'open') return false; try { dc.send(JSON.stringify(m)); return true; } catch (e) { return false; } }
 
 // --- lobby ---
-function openNetMenu() { netReset(); scene = 'net'; NET.ui = 'menu'; phaseT = 0; SFX.confirm(); }
+function openNetMenu() { netReset(); scene = 'net'; NET.ui = 'menu'; phaseT = 0; SFX.confirm(); vo(['online']); }
 function netReset() {
   clearTimeout(NET.timer); clearInterval(NET.hb);
   try { NET.dc && NET.dc.close(); } catch (e) {} try { NET.pc && NET.pc.close(); } catch (e) {} try { NET.ws && NET.ws.close(); } catch (e) {}
@@ -4898,7 +5098,7 @@ function wantTrack() {
   if (scene === 'select' || scene === 'stage' || scene === 'ladder') return 'select';
   if (scene === 'vs' || scene === 'fight' || scene === 'carover') return arc && arc.final ? 'boss' : STAGE_TRACKS[Math.max(0, STAGES.indexOf(stage)) % 3];
   if (scene === 'matchover') return mode === 1 && P[1].wins >= NEED() ? 'lose' : 'victory';
-  if (scene === 'trophies' || scene === 'profile' || scene === 'records' || scene === 'settings' || scene === 'howto' || scene === 'credits' || scene === 'survmenu' || scene === 'daily' || scene === 'net' || scene === 'storymap' || scene === 'storycard' || scene === 'storypanel') return 'select';
+  if (scene === 'trophies' || scene === 'profile' || scene === 'records' || scene === 'settings' || scene === 'account' || scene === 'boards' || scene === 'howto' || scene === 'credits' || scene === 'survmenu' || scene === 'daily' || scene === 'net' || scene === 'storymap' || scene === 'storycard' || scene === 'storypanel') return 'select';
   if (scene === 'mini') return mg && mg.kind === 'rhythm' ? null : 'street';
   if (scene === 'ending' || scene === 'unlock') return 'champion';
   return null;
@@ -4931,6 +5131,7 @@ function drawPause() {
 document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'fight' && phase !== 'ko' && !NET.on) openPause(); });
 function step() {
   gamepadTick();
+  if (scene !== 'account') { const ae = document.getElementById('acct'); if (ae && ae.style.display !== 'none') ae.style.display = 'none'; }
   tick++; lazyTick = tick; if (tick % 120 === 0) lazyEvict();
   if (paused && scene !== 'fight') paused = null;
   if (paused && !NET.on) { for (const k in latch) delete latch[k]; for (const k in touchLatch) delete touchLatch[k]; document.getElementById('pad').style.display = 'none'; padTick(); return; }
@@ -4977,6 +5178,8 @@ function render() {
   else if (scene === 'profile') drawProfile();
   else if (scene === 'records') drawRecords();
   else if (scene === 'settings') drawSettings();
+  else if (scene === 'account') drawAccountBg();
+  else if (scene === 'boards') drawBoards();
   else if (scene === 'tournmenu') drawTournMenu();
   else if (scene === 'bracket') drawBracket();
   else if (scene === 'cupcer') drawCupCer();
