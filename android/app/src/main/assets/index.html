@@ -700,7 +700,7 @@ let setFrom = null, setIdx = 0;
 const SETTING_ROWS = [
   ['vMusic', 'MUSIC VOLUME', 'vol'], ['vVoice', 'ANNOUNCER VOLUME', 'vol'], ['vSfx', 'SOUND EFFECTS VOLUME', 'vol'],
   ['padSize', 'TOUCH BUTTON SIZE', 'size'], ['padAlpha', 'TOUCH BUTTON SEE-THROUGH', 'alpha'], ['lefty', 'LEFT-HANDED BUTTONS', 'bool'],
-  ['vibe', 'VIBRATE ON HITS', 'bool'], ['shakeOn', 'SCREEN SHAKE', 'bool'], ['hazards', 'STAGE HAZARDS', 'bool'], ['dmgNums', 'TRAINING DAMAGE NUMBERS', 'bool']];
+  ['vibe', 'VIBRATE ON HITS', 'bool'], ['shakeOn', 'SCREEN SHAKE', 'bool'], ['dmgNums', 'TRAINING DAMAGE NUMBERS', 'bool']];
 function openSettings() { setFrom = scene === 'settings' ? setFrom : scene; scene = 'settings'; setIdx = 0; SFX.confirm(); vo(['settings']); }
 function closeSettings() { saveSet(); applySettings(); scene = setFrom && setFrom !== 'settings' ? setFrom : 'title'; if (scene === 'title') titleMenu = true; SFX.select(); }
 function setStep(row, d) {
@@ -1034,7 +1034,7 @@ function drawBreak() {
 }
 // ---------- CAR SMASH (uses the fight engine with a hidden, pinned dummy) ----------
 function startCar(me, fromArc) {
-  sg = { kind: 'car', me, arc: !!fromArc, hp: 340, max: 340, done: 0, shk: 0, x: 900 };
+  sg = { kind: 'car', me, arc: !!fromArc, hp: 380, max: 380, done: 0, shk: 0, x: 640, cw: 760, deb: [] };
   mode = 1; NET.split = false;
   const op = openStages().filter(s => s.id !== 'bridge'); stage = op[Math.floor(Math.random() * op.length)] || STAGES[0];
   startMatch(me, me, true); vo([fromArc ? 'bonus_stage' : 'car_smash']);
@@ -1043,9 +1043,11 @@ function startCar(me, fromArc) {
   scene = 'fight'; startRound(); P[1].hp = P[1].maxHp;
 }
 function carTick() {
-  const f = P[1]; f.x = sg.x; f.vx = 0; f.meter = 0;
+  const f = P[1], L = sg.x - sg.cw / 2 + 40, R = sg.x + sg.cw / 2 - 40; f.x = clamp(P[0].x + P[0].dir * 80, L, R); f.vx = 0; f.meter = 0; // the hit target follows you along the whole car
   const prev = sg.hp, st0 = carStage(); sg.hp = Math.max(0, sg.max - (f.maxHp - f.hp)); if (sg.hp < prev) sg.shk = 8; if (sg.shk > 0) sg.shk--;
-  if (carStage() !== st0) { SFX.clang(); SFX.boom(); popText(['', 'DENTED!', 'WRECKED!', 'TOTALED!'][carStage()], sg.x, GROUND - 300, '#ffcf2e', 46, 70); shake = 14; }
+  if (carStage() !== st0) { SFX.clang(); SFX.boom(); popText(['', 'DENTED!', 'WRECKED!', 'TOTALED!'][carStage()], sg.x, GROUND - 340, '#ffcf2e', 50, 70); shake = 18; for (let i = 0; i < 30; i++) sg.deb.push({ x: sg.x + rand(-sg.cw / 2.4, sg.cw / 2.4), y: GROUND - rand(80, 260), vx: rand(-9, 9), vy: rand(-14, -3), r: rand(0, 6), vr: rand(-0.4, 0.4), s: rand(6, 18), c: i % 3 ? '#bfe6ff' : '#3a3f4a' }); }
+  if (sg.hp < prev && Math.random() < 0.5) sg.deb.push({ x: f.x, y: GROUND - rand(120, 220), vx: rand(-6, 6), vy: rand(-10, -3), r: 0, vr: rand(-0.4, 0.4), s: rand(5, 10), c: '#bfe6ff' });
+  for (const d of sg.deb) { d.x += d.vx; d.y += d.vy; d.vy += 0.8; d.r += d.vr; } sg.deb = sg.deb.filter(d => d.y < GROUND + 20);
   if (phase === 'fight' && !sg.done && (sg.hp <= 0 || roundTimer <= 1)) {
     sg.done = 1; sg.win = sg.hp <= 0; sg.pct = Math.round(100 * (1 - sg.hp / sg.max)); sg.left = Math.ceil(roundTimer / FPS); SFX.ko(); vo([sg.win ? 'totaled' : 'time']);
     if (!sg.arc) sgRecord('car', sg.win, sg.pct); else { const before = snapProgress(); sg.xp = sg.win ? 100 + sg.left * 5 : Math.round(sg.pct / 2); PROF.xp += sg.xp; progressDone(before); }
@@ -1054,10 +1056,11 @@ function carTick() {
   return false;
 }
 function carStage() { const r = sg.hp / sg.max; return r <= 0 ? 3 : r < 0.34 ? 2 : r < 0.67 ? 1 : 0; }
-function drawCar() {
-  const im = IMG['car_' + carStage()]; if (!im || !im.width) return; const w = 440 * im.width / 522, h = w * im.height / im.width, j = sg.shk ? rand(-sg.shk, sg.shk) * 0.6 : 0;
-  ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(sg.x + 110, GROUND + 6, 210, 16, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-  ctx.drawImage(im, sg.x + 110 - w / 2 + j, GROUND + 14 - h, w, h);
+function drawCar() { // real-car size: about 2.6 fighters long, parked behind you like the old arcade bonus stage
+  const im = IMG['car_' + carStage()]; if (!im || !im.width) return; const w = sg.cw * im.width / 522, h = w * im.height / im.width, j = sg.shk ? rand(-sg.shk, sg.shk) : 0;
+  ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.ellipse(sg.x, GROUND + 4, sg.cw * 0.5, 22, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  ctx.drawImage(im, sg.x - w / 2 + j, GROUND + 22 - h, w, h);
+  for (const d of sg.deb) { ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(d.r); ctx.fillStyle = d.c; ctx.fillRect(-d.s / 2, -d.s / 3, d.s, d.s * 0.66); ctx.restore(); }
 }
 function drawCarHud() {
   txt(sg.arc ? 'BONUS STAGE · CAR SMASH' : 'CAR SMASH', W / 2, 34, 30, '#ffcf2e', 'center', 6);
@@ -1391,7 +1394,7 @@ let sel = { cur: [0, 1], locked: [false, false], step: 0 };
 let menuIdx = 0, tick = 0, paused = null, hazards = [], hazT = 360;
 const HAZ_STAGES = { industrial: ['train', 'paper'], survival: ['train', 'gull'], bridge: ['gull', 'paper'], boardwalk: ['gull', 'splash'], bossbridge: ['gull', 'paper'], lighthouse: ['gull', 'splash'], gratiot: ['gull', 'paper'],
   downtown: ['car', 'paper', 'cone'], '26thnern': ['car', 'cone'], delhut: ['car', 'paper'], hoover: ['cone', 'paper'], mall_lot: ['car', 'cone'], jail: ['car'], skate: ['cone'], hiphop: ['bottle', 'shoe'], mcmorran: ['bottle', 'shoe'] };
-const hazOn = () => SET.hazards !== false && !sg && !trn && !story && stage && HAZ_STAGES[stage.id];
+const hazOn = () => false; // stage hazards removed in v5.4
 function hazSpawn(k) {
   const dir = Math.random() < 0.5 ? 1 : -1, x0 = dir > 0 ? -260 : W + 260;
   if (k === 'train') { if (hazards.some(h => h.k === 'train')) return; hazards.push({ k, x: dir > 0 ? -1200 : W + 1200, y: GROUND - 175, vx: dir * 9, w: 340, n: 3, life: 600 }); shake = Math.max(shake, 2); }
@@ -1557,7 +1560,7 @@ function startRound() {
   if (round === 1) P.forEach(f => { if (f.perk && f.perk !== 'none') f.perkBanner = 200; });
   roundTimer = 60 * FPS; phase = 'intro'; phaseT = 0; camKick = 0; slowmo = 0; camFocus = null;
   if (surv && surv.hp != null && P[0]) P[0].hp = Math.max(1, Math.min(P[0].maxHp, surv.hp));
-  if (sg && sg.kind === 'car') { roundTimer = 25 * FPS; sg.x = P[1].x; }
+  if (sg && sg.kind === 'car') { roundTimer = 30 * FPS; sg.x = W / 2; }
   if (daily && daily.rule === 'half') P[0].hp = Math.round(P[0].maxHp / 2); if (daily && daily.rule === 'speed') roundTimer = 30 * FPS;
 }
 
@@ -3394,7 +3397,7 @@ function updateFight() {
   if (phase === 'fight' && !trn) for (const f of P) if (f.wins >= NEED() - 1 && f.meter >= 50 && !f.finReadyShown) { f.finReadyShown = true; texts.push({ txt: 'FINISHER READY', x: f.side === 0 ? 260 : W - 260, y: 240, color: '#ffcf2e', size: 34, life: 110, max: 110, gfx: 'finisher_ready', w: 300 }); }
   if (phase === 'finish' && fin) updateFinishPhase();
   if (phase === 'finisher' && fin) { updateFinisher(); camKick = Math.max(camKick, 10); }
-  else separate(P[0], P[1]);
+  else if (!(sg && sg.kind === 'car')) separate(P[0], P[1]);
   updateProjectiles();
   for (const f of P) { computePose(f); recordTrail(f); }
   stageAmbience();
@@ -3522,7 +3525,8 @@ function drawFight() {
   const front = f => (['special', 'punch', 'kick', 'power', 'charge'].includes(f.state) ? 1 : 0) + (f.state === 'finisher' ? 2 : 0);
   const order = [...P].sort((a, b) => front(a) - front(b));
   if (P.some(f => umbrellaOf(f))) { ctx.save(); for (let i = 0; i < 14; i++) { ctx.fillStyle = i % 2 ? 'rgba(18,18,26,0.92)' : 'rgba(46,46,60,0.92)'; ctx.beginPath(); ctx.arc(i * 100 + Math.sin(tick * 0.04 + i) * 18, 70 + (i % 3) * 8, 55 + (i % 3) * 10, 0, Math.PI * 2); ctx.fill(); } ctx.restore(); }
-  for (const f of order) { if (f.carDummy) { drawCar(); continue; } drawTrails(f); drawFighter(f); }
+  if (sg && sg.kind === 'car') drawCar();
+  for (const f of order) { if (f.carDummy) continue; drawTrails(f); drawFighter(f); }
   drawHazards(true);
   drawFinFx();
   drawEffects();
@@ -4900,7 +4904,7 @@ async function netIce() {
   const base = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
   if (NET_ICE) return NET_ICE; if (!NET_TURN_KEY) return base;
   try { const ctl = new AbortController(); setTimeout(() => ctl.abort(), 4000);
-    const r = await fetch('https://openrelayproject.metered.ca/api/v1/turn/credentials?apiKey=' + NET_TURN_KEY, { signal: ctl.signal });
+    const r = await fetch('https://twinbridgecity.metered.live/api/v1/turn/credentials?apiKey=' + NET_TURN_KEY, { signal: ctl.signal });
     const t = await r.json(); if (Array.isArray(t) && t.length) NET_ICE = base.concat(t); } catch (e) {}
   return NET_ICE || base;
 }
@@ -4916,20 +4920,95 @@ async function netCand(c) { try { if (NET.pc && NET.pc.remoteDescription) await 
 async function netFlush() { for (const c of NET.pend || []) { try { await NET.pc.addIceCandidate(c); } catch (e) {} } NET.pend = []; }
 function netWire(dc) {
   NET.dc = dc;
-  dc.onopen = () => { clearTimeout(NET.timer); try { NET.ws && NET.ws.close(); } catch (e) {} clearInterval(NET.hb); NET.ws = null; netConnected(); };
+  dc.onopen = () => { clearTimeout(NET.timer); clearTimeout(NET.poll); try { netRoomDone(); } catch (e) {} try { NET.ws && NET.ws.close(); } catch (e) {} clearInterval(NET.hb); NET.ws = null; netConnected(); };
   dc.onclose = () => { if (NET.on) netDrop('YOUR OPPONENT LEFT'); };
   dc.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (er) { return; } netRecv(m); };
 }
 function netSend(m) { const dc = NET.dc; if (!dc || dc.readyState !== 'open') return false; try { dc.send(JSON.stringify(m)); return true; } catch (e) { return false; } }
 
+// --- signalling v2: rooms live in your Firebase (Firestore); no more public PeerJS server ---
+let NETAUTH = (() => { try { return JSON.parse(localStorage.getItem('tbc_netauth')); } catch (e) { return null; } })();
+async function netToken() { // signed-in players use their account; everyone else gets a silent guest login just for online play
+  if (ACCT) return fbToken();
+  if (NETAUTH && Date.now() < NETAUTH.exp) return NETAUTH.idToken;
+  let j;
+  if (NETAUTH && NETAUTH.refresh) j = await fbFetch(FB_TOK + FB.key, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(NETAUTH.refresh) }).catch(() => null);
+  if (!j) j = await fbPost(FB_AUTH + 'signUp?key=' + FB.key, { returnSecureToken: true });
+  NETAUTH = { idToken: j.idToken || j.id_token, refresh: j.refreshToken || j.refresh_token, uid: j.localId || j.user_id, exp: Date.now() + (+(j.expiresIn || j.expires_in || 3600) - 60) * 1000 };
+  try { localStorage.setItem('tbc_netauth', JSON.stringify(NETAUTH)); } catch (e) {}
+  return NETAUTH.idToken;
+}
+const netUid = () => ACCT ? ACCT.uid : NETAUTH && NETAUTH.uid;
+async function netFs(method, path, body, query = '') { const t = await netToken(); return fbFetch(FB_DB + path + query, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: body ? JSON.stringify(body) : undefined }); }
+function netWhy(e) { const m = (e && e.message) || ''; if (/server said no/i.test(m)) return 'ONLINE IS LOCKED — PASTE THE NEW FIREBASE RULES'; if (/reach the server/i.test(m)) return 'NO INTERNET — CHECK WI-FI OR DATA'; if (/switched on/i.test(m)) return 'TURN ON GUEST SIGN-IN IN FIREBASE'; return 'SERVER ERROR: ' + m.toUpperCase().slice(0, 40); }
+function netGather(pc, ms = 3500) { // wait for every connection route (including the relay) before sending
+  return new Promise(res => { if (pc.iceGatheringState === 'complete') return res(); const t = setTimeout(res, ms); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }); });
+}
+const sdpOf = pc => JSON.stringify(pc.localDescription.toJSON ? pc.localDescription.toJSON() : { type: pc.localDescription.type, sdp: pc.localDescription.sdp });
+function netRelayNote() { return NET_ICE && NET_ICE.some(s => /^turns?:/.test([].concat(s.urls)[0])) ? 'RELAY ON' : 'RELAY OFF'; }
+function netWatch(pc) { // clear messages when a connection attempt dies
+  pc.oniceconnectionstatechange = () => { NET.iceState = pc.iceConnectionState; };
+  NET.timer = setTimeout(() => { if (!NET.dc || NET.dc.readyState !== 'open') netFail(NET.role === 'host' ? 'YOUR FRIEND FOUND THE GAME BUT THE PHONES COULDN\'T LINK (' + netRelayNote() + ')' : 'FOUND THE GAME BUT THE PHONES COULDN\'T LINK (' + netRelayNote() + ')'); }, 20000);
+}
+async function netHostFs(tries = 0) {
+  netReset(); NET.role = 'host'; NET.side = 0; NET.ui = 'host'; NET.code = netCode(); NET.status = 'OPENING A ROOM…';
+  const code = NET.code, me = NET;
+  try {
+    await netIce(); await netToken();
+    await netFs('PATCH', '/rooms/' + code, fsEnc({ host: netUid() || '', created: Date.now(), offer: '', answer: '' }), '?currentDocument.exists=false');
+  } catch (e) { if (/taken/i.test(e.message) && tries < 4) return netHostFs(tries + 1); return netFail(netWhy(e)); }
+  if (NET !== me || NET.code !== code || NET.role !== 'host') return;
+  NET.status = 'WAITING FOR YOUR FRIEND… (' + netRelayNote() + ')'; NET.room = code;
+  const poll = async () => {
+    if (NET.role !== 'host' || NET.code !== code || NET.dc) return;
+    let r; try { r = fsDec(await netFs('GET', '/rooms/' + code)); } catch (e) { NET.poll = setTimeout(poll, 2000); return; }
+    if (r.offer && !NET.pc) {
+      NET.status = 'PLAYER FOUND — CONNECTING…'; const pc = netPC(await netIce()); if (!pc) return; netWatch(pc);
+      pc.ondatachannel = e => netWire(e.channel);
+      try { await pc.setRemoteDescription(JSON.parse(r.offer)); const a = await pc.createAnswer(); await pc.setLocalDescription(a); await netGather(pc);
+        await netFs('PATCH', '/rooms/' + code, fsEnc({ answer: sdpOf(pc) }), '?updateMask.fieldPaths=answer'); }
+      catch (e) { netFail('COULDN\'T CONNECT: ' + netWhy(e)); }
+      return;
+    }
+    NET.poll = setTimeout(poll, 1000);
+  };
+  poll();
+  NET.expire = setTimeout(() => { if (NET.role === 'host' && NET.code === code && !NET.pc) netFail('NOBODY JOINED — TAP HOST GAME TO MAKE A NEW CODE'); }, 10 * 60000);
+}
+async function netJoinFs() {
+  const code = NET.typed; if (code.length < 4) { SFX.block(); return; }
+  netReset(); NET.role = 'guest'; NET.side = 1; NET.ui = 'join'; NET.typed = code; NET.status = 'LOOKING FOR GAME ' + code + '…';
+  let r; try { r = fsDec(await netFs('GET', '/rooms/' + code)); } catch (e) { return netFail(e.code === 404 ? 'NO GAME FOUND WITH CODE ' + code + ' — CHECK THE CODE' : netWhy(e)); }
+  if (NET.role !== 'guest' || NET.typed !== code) return;
+  if (Date.now() - (r.created || 0) > 10 * 60000) return netFail('THAT CODE EXPIRED — ASK FOR A NEW ONE');
+  if (r.offer) return netFail('THAT GAME ALREADY HAS 2 PLAYERS');
+  NET.status = 'GAME FOUND — CONNECTING…'; NET.room = code;
+  const pc = netPC(await netIce()); if (!pc) return; netWatch(pc);
+  netWire(pc.createDataChannel('game', { ordered: true }));
+  try { const o = await pc.createOffer(); await pc.setLocalDescription(o); await netGather(pc);
+    await netFs('PATCH', '/rooms/' + code, fsEnc({ offer: sdpOf(pc), guest: netUid() || '' }), '?updateMask.fieldPaths=offer&updateMask.fieldPaths=guest'); }
+  catch (e) { return netFail('COULDN\'T CONNECT: ' + netWhy(e)); }
+  NET.status = 'WAITING FOR THE HOST… (' + netRelayNote() + ')';
+  const t0 = Date.now(), poll = async () => {
+    if (NET.role !== 'guest' || NET.typed !== code || NET.dc && NET.dc.readyState === 'open') return;
+    if (Date.now() - t0 > 20000) return netFail('THE HOST DIDN\'T ANSWER — MAKE SURE THEIR GAME IS STILL OPEN');
+    let rr; try { rr = fsDec(await netFs('GET', '/rooms/' + code)); } catch (e) { NET.poll = setTimeout(poll, 1500); return; }
+    if (rr.answer) { try { await pc.setRemoteDescription(JSON.parse(rr.answer)); NET.status = 'LINKING PHONES…'; } catch (e) { netFail('COULDN\'T CONNECT'); } return; }
+    NET.poll = setTimeout(poll, 1000);
+  };
+  poll();
+}
+function netRoomDone() { const c = NET.room; NET.room = null; if (c && NET.role === 'host') netFs('DELETE', '/rooms/' + c).catch(() => {}); }
+
 // --- lobby ---
 function openNetMenu() { netReset(); scene = 'net'; NET.ui = 'menu'; phaseT = 0; SFX.confirm(); vo(['online']); }
 function netReset() {
-  clearTimeout(NET.timer); clearInterval(NET.hb);
+  clearTimeout(NET.timer); clearInterval(NET.hb); clearTimeout(NET.poll); clearTimeout(NET.expire); try { netRoomDone(); } catch (e) {}
   try { NET.dc && NET.dc.close(); } catch (e) {} try { NET.pc && NET.pc.close(); } catch (e) {} try { NET.ws && NET.ws.close(); } catch (e) {}
   Object.assign(NET, { on: false, role: null, dc: null, pc: null, ws: null, peer: null, status: '', err: '', q: [], snd: [], pend: [], rIn: 0, rHeld: 0, lastIn: -1 });
 }
-function netHost(tries = 0) {
+function netHost(tries = 0) { if (!NET_SIG_TEST) return netHostFs(); return netHostPJ(tries); }
+function netHostPJ(tries = 0) {
   netReset(); NET.role = 'host'; NET.side = 0; NET.ui = 'host'; NET.code = netCode(); NET.status = 'CONNECTING TO MATCHMAKING…';
   sigOpen(NET_PREFIX + NET.code, async m => {
     if (m.type === 'OFFER' && !NET.peer) {
@@ -4939,9 +5018,10 @@ function netHost(tries = 0) {
       catch (e) { netFail('COULDN\'T CONNECT'); }
       NET.timer = setTimeout(() => { if (!NET.dc || NET.dc.readyState !== 'open') { NET.peer = null; try { NET.pc.close(); } catch (e) {} NET.pc = null; NET.status = 'WAITING FOR YOUR FRIEND…'; } }, 15000);
     } else if (m.type === 'CANDIDATE' && m.src === NET.peer) netCand(m.payload.candidate);
-  }, () => { NET.status = 'WAITING FOR YOUR FRIEND…'; }, why => { if (why === 'TAKEN' && tries < 4) netHost(tries + 1); else netFail(why); });
+  }, () => { NET.status = 'WAITING FOR YOUR FRIEND…'; }, why => { if (why === 'TAKEN' && tries < 4) netHostPJ(tries + 1); else netFail(why); });
 }
-function netJoin() {
+function netJoin() { if (!NET_SIG_TEST) return netJoinFs(); return netJoinPJ(); }
+function netJoinPJ() {
   const code = NET.typed; if (code.length < 4) { SFX.block(); return; }
   netReset(); NET.role = 'guest'; NET.side = 1; NET.ui = 'join'; NET.typed = code; NET.status = 'LOOKING FOR GAME ' + code + '…'; NET.peer = NET_PREFIX + code;
   sigOpen(NET_PREFIX + 'g' + Math.random().toString(36).slice(2, 10), m => {
@@ -5086,7 +5166,7 @@ function drawNet() {
     for (let i = 0; i < 4; i++) { const x = cx - 210 + i * 108, ch = NET.typed[i] || '', on = i === NET.typed.length && !NET.status;
       ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.strokeStyle = on ? '#fff' : '#ffcf2e'; ctx.lineWidth = on ? 4 : 3; ctx.beginPath(); ctx.roundRect(x, 224, 96, 104, 14); ctx.fill(); ctx.stroke(); ctx.restore(); txt(ch, x + 48, 278, 72, '#fff', 'center', 8); }
     if (NET.status) { ctx.save(); ctx.globalAlpha = 0.6 + 0.4 * Math.sin(tick * 0.1); txt(NET.status, cx, 380, 24, '#7dff7a', 'center', 4); ctx.restore(); button(cx - 110, 600, 220, 60, 'CANCEL', () => { netReset(); NET.ui = 'join'; }, false, 26); return; }
-    if (NET.err) txt(NET.err, cx, 350, 18, '#ff4d4d', 'center', 4);
+    if (NET.err) wrapText(NET.err, cx, 335, 640, 24, '#ff4d4d', 30, 'center');
     const kw = 66, kh = 56, gap = 8, cols = 12, kx = cx - (cols * kw + (cols - 1) * gap) / 2;
     NET_ABC.split('').forEach((ch, i) => { const x = kx + (i % cols) * (kw + gap), y = 372 + Math.floor(i / cols) * (kh + gap); button(x, y, kw, kh, ch, () => netType(ch), false, 28); });
     button(kx + 11 * (kw + gap), 372 + (kh + gap), kw, kh, '⌫', () => netType('back'), false, 26);

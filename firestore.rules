@@ -45,6 +45,14 @@ service cloud.firestore {
         && request.resource.data.data is string && request.resource.data.data.size() < 900000;
     }
 
+    // Online match rooms (v5.4). A room only holds the 4-letter code and the two phones' connection info.
+    match /rooms/{code} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.host == request.auth.uid;
+      allow update: if signedIn();
+      allow delete: if signedIn() && resource.data.host == request.auth.uid;
+    }
+
     // Everything else is closed.
   }
 }
