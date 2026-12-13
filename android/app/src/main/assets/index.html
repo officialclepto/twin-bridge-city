@@ -889,7 +889,7 @@ const HOWTO = [
   ['MOVE', [['◀ ▶', 'Walk. Tap back twice to jump back out of trouble.'], ['▲', 'Jump. Tap ▲ again in the air to double jump.'], ['▲ + ▶ up close', 'Front flip over your opponent and land behind them.'], ['▼', 'Duck under high punches.']]],
   ['ATTACK', [['PUNCH', 'Fast hits. Mash it to start your combo.'], ['KICK', 'Longer reach. ▶ + KICK is a dash kick. KICK in the air is a jump kick.'], ['HOLD PUNCH', 'Charge your power punch, then let go.'], ['COMBO', 'Every fighter has a combo, shown on the select screen and in the pause menu.']]],
   ['DEFEND', [['BLOCK (hold)', 'Guard your head. Hold ◀ to block too.'], ['BLOCK + ▼', 'Low guard: punches miss, kicks are blocked.'], ['BLOCK + ◀', 'Sway back and dodge punches and kicks.'], ['PUNCH after a dodge', 'Counter punch for big damage.']]],
-  ['SPECIALS', [['SPECIAL', 'When your meter is full, hit SPECIAL for your signature move.'], ['FULL METER', 'A full meter carries into the next round.'], ['FINISHER', 'Win with a full meter to trigger a finisher.'], ['PERKS', 'Pick a perk on your portrait at character select. Its icon lights up when it works.']]],
+  ['SPECIALS', [['SPECIAL', 'Land unblocked hits to fill your meter. Tap SPECIAL when full.'], ['FULL METER', 'A full meter carries into the next round.'], ['FINISHER', 'Win with a full meter to trigger a finisher.'], ['PERKS', 'Pick a perk on your portrait at character select. Its icon lights up when it works.']]],
   ['CONTROLS', [['KEYBOARD P1', 'W A S D move · F punch · G kick · H special · J block · ESC pause'], ['KEYBOARD P2', 'Arrows move · , punch · . kick · / special · \' block'], ['CONTROLLER', 'Stick or D-pad move · A punch · B kick · Y special · X / LB / RB block · START pause'], ['TOUCH', 'Pad on the left, attacks on the right. Change size or swap sides in Settings.']]],
 ];
 function openHowTo(from, page = 0) { howFrom = from || scene; howPage = page; scene = 'howto'; SAVE.howto = 1; saveGame(); SFX.confirm(); vo(['how_to_play']); }
@@ -1254,7 +1254,10 @@ const FB_MSG = { EMAIL_EXISTS: 'That email already has an account. Tap SIGN IN i
   CREDENTIAL_TOO_OLD_LOGIN_AGAIN: 'For safety, sign in again first.', TOKEN_EXPIRED: 'Please sign in again.', USER_DISABLED: 'This account is turned off.', PERMISSION_DENIED: "The server said no. Your game may need an update.",
   FAILED_PRECONDITION: 'That username is taken.', ALREADY_EXISTS: 'That username is taken.', NETWORK: "Can't reach the server. Check your internet." };
 function fbErr(j) { const m = ((j && j.error && (j.error.status === 'PERMISSION_DENIED' || j.error.status === 'FAILED_PRECONDITION' || j.error.status === 'ALREADY_EXISTS' ? j.error.status : j.error.message)) || 'NETWORK').split(' : ')[0].trim(); return FB_MSG[m] || (m.startsWith('WEAK_PASSWORD') ? 'Password needs at least 6 characters.' : m.replace(/_/g, ' ').toLowerCase()); }
-async function fbFetch(url, opt) { let r; try { r = await fetch(url, opt); } catch (e) { throw new Error(FB_MSG.NETWORK); } const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(fbErr(j)); e.code = r.status; throw e; } return j; }
+async function fbFetch(url, opt) { let r; try { r = await fetch(url, opt); } catch (e) { throw new Error(FB_MSG.NETWORK); } const j = await r.json().catch(() => ({})); if (!r.ok) { const detail = Array.isArray(j) ? j.find(x => x.error) : j;
+    const missingIndex = detail?.error?.status === 'FAILED_PRECONDITION' && /requires an index/i.test(detail.error.message);
+    const e = new Error(missingIndex ? 'Leaderboard index unavailable.' : fbErr(detail));
+    e.missingIndex = missingIndex; e.code = r.status; throw e; } return j; }
 const fbPost = (url, body) => fbFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 function setTok(j) { ACCT.idToken = j.idToken || j.id_token; ACCT.refresh = j.refreshToken || j.refresh_token; ACCT.exp = Date.now() + (+(j.expiresIn || j.expires_in || 3600) - 60) * 1000; ACCT.uid = j.localId || j.user_id || ACCT.uid; if (j.email) ACCT.email = j.email; }
 async function fbToken() {
@@ -1314,7 +1317,7 @@ async function acctPush(force) {
   if (!ACCT || !ACCT.name || acctBusy) return; const st = myStats(), sig = JSON.stringify(Object.assign({}, st, { updated: 0 }));
   if (!force && sig === acctLast) return; acctBusy = true;
   try {
-    await fs('PATCH', '/users/' + ACCT.uid, fsEnc(st)); acctLast = sig; lbCache = {};
+    await fs('PATCH', '/users/' + ACCT.uid, fsEnc(st)); acctLast = sig; for (const key of Object.keys(lbCache)) if (!lbCache[key].loading && !(scene === 'boards' && BOARDS[lbIdx][0] === key)) delete lbCache[key];
     if (force || Date.now() - acctSaveT > 60000) { acctSaveT = Date.now(); await fs('PATCH', '/saves/' + ACCT.uid, fsEnc({ data: JSON.stringify(SAVE), xp: PROF.xp || 0, updated: Date.now() })); }
   } catch (e) { console.log('[acct] push failed', e.message); } finally { acctBusy = false; }
 }
@@ -1402,13 +1405,39 @@ const BOARDS = [['xp', 'LEVEL', r => 'LV ' + r.level], ['wins', 'WINS', r => r.w
   ['car', 'CAR SMASH', r => r.car + '%'], ['breakit', 'BREAK IT', r => r.breakit + '/4'], ['crew', 'CREW WAR', null]];
 let lbIdx = 0, lbCache = {}, lbPage = 0;
 function openBoards() { acctHide(); scene = 'boards'; phaseT = 0; lbPage = 0; SFX.confirm(); vo(['leaderboards']); for (const c of CREWS) touchImg('crest_' + c.id); if (ACCT) acctPush(false); lbLoad(); }
+// Only use paged public scores when Firestore rejects the aggregate for a missing index.
+async function crewScoresByPage() {
+  const rows = CREWS.map(crew => ({ crew, pts: 0, n: 0 }));
+  const q = { from: [{ collectionId: 'users' }], limit: 100,
+    select: { fields: [{ fieldPath: 'crew' }, { fieldPath: 'crewPts' }] },
+    where: { fieldFilter: { field: { fieldPath: 'crew' }, op: 'IN',
+      value: { arrayValue: { values: CREWS.map(cr => ({ stringValue: cr.id })) } } } },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }] };
+  for (;;) {
+    const page = await fs('POST', ':runQuery', { structuredQuery: q });
+    if (!Array.isArray(page) || page.some(x => x.error)) throw Error('Crew scores unavailable. Try again.');
+    const docs = page.filter(x => x.document).map(x => x.document);
+    for (const doc of docs) {
+      const score = fsDec(doc), row = rows.find(r => r.crew.id === score.crew);
+      if (row) { row.n++; row.pts += Number(score.crewPts) || 0; }
+    }
+    if (docs.length < q.limit) return rows;
+    const last = docs[docs.length - 1].name;
+    if (!last || q.startAt?.values[0].referenceValue === last) throw Error('Could not finish loading crew scores.');
+    q.startAt = { values: [{ referenceValue: last }], before: false };
+  }
+}
 async function lbLoad(force) {
   const [field] = BOARDS[lbIdx], c = lbCache[field]; if (c && !force && (c.loading || Date.now() - c.t < 60000)) return;
   const L = lbCache[field] = { loading: true, t: Date.now(), rows: [], err: '' };
   try {
     if (field === 'crew') {
-      L.rows = await Promise.all(CREWS.map(async cr => { const j = await fs('POST', ':runAggregationQuery', { structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: 'crew' }, op: 'EQUAL', value: { stringValue: cr.id } } } }, aggregations: [{ alias: 's', sum: { field: { fieldPath: 'crewPts' } } }, { alias: 'n', count: {} }] } });
+      try { L.rows = await Promise.all(CREWS.map(async cr => { const j = await fs('POST', ':runAggregationQuery', { structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: 'users' }], where: { fieldFilter: { field: { fieldPath: 'crew' }, op: 'EQUAL', value: { stringValue: cr.id } } } }, aggregations: [{ alias: 's', sum: { field: { fieldPath: 'crewPts' } } }, { alias: 'n', count: {} }] } });
         const f = (j[0] && j[0].result && j[0].result.aggregateFields) || {}, num = x => x ? +(x.integerValue ?? x.doubleValue ?? 0) : 0; return { crew: cr, pts: num(f.s), n: num(f.n) }; }));
+      } catch (e) {
+        if (!e.missingIndex) throw e;
+        L.rows = await crewScoresByPage();
+      }
       L.rows.sort((a, b) => b.pts - a.pts);
     } else {
       const j = await fs('POST', ':runQuery', { structuredQuery: { from: [{ collectionId: 'users' }], orderBy: [{ field: { fieldPath: field }, direction: 'DESCENDING' }], limit: 50 } });
@@ -1997,7 +2026,6 @@ function applyHit(att, def, dmg, opt = {}) {
     if (def.state !== 'block') def.setState('block');
     if (def.perk === 'ironguard') { perkFire(def, 'IRON GUARD', '#d8e2f0'); spark(at.x, at.y, '#e6edf7', 16, 9); }
     hurt(def, dmg * 0.12 * (def.perk === 'ironguard' ? 0.35 : 1)); def.vx = att.dir * (def.perk === 'ironguard' ? 2 : 4); def.stun = 10; def.t = 0;
-    if (def.locked <= 0) def.meter = Math.min(100, def.meter + 4);
     particles.push({kind:'guardArc', x:at.x, y:at.y, dir:def.dir, life:10, max:10});
     spark(at.x, at.y, '#8fd3ff', 8, 6); SFX.block(); hitstop = 3;
   } else {
@@ -2016,8 +2044,7 @@ function applyHit(att, def, dmg, opt = {}) {
     if (opt.launch && def.comboN <= 4) { def.vy = -opt.launch; def.y -= 1; }
     else if (wasAir && def.comboN <= 5) { def.vy = Math.min(def.vy, -7); def.y -= 1; } // juggle: hits keep them floating (up to 5 hits, then they drop)
     def.flash = 6;
-    if (def.locked <= 0) def.meter = Math.min(100, def.meter + 5);
-    if (att.locked <= 0) att.meter = Math.min(100, att.meter + (opt.meter || 8) * (att.c.meterK || 1) * (att.perk === 'overcharge' ? 1.25 : 1)); if (att.perk === 'overcharge') att.perkFlash = Math.max(att.perkFlash || 0, 20);
+    if (dmg > 0 && att.locked <= 0) { att.meter = Math.min(100, att.meter + (opt.meter || 8) * (att.c.meterK || 1) * (att.perk === 'overcharge' ? 1.25 : 1)); if (att.perk === 'overcharge') att.perkFlash = Math.max(att.perkFlash || 0, 20); }
     if (opt.light) { spark(at.x, at.y, opt.color || '#fff6a0', 5, 6); SFX.tick(); shake = Math.max(shake, 2); }
     else { spark(at.x, at.y, opt.color || '#fff6a0', opt.heavy ? 26 : 14, opt.heavy ? 14 : 9);
     (opt.heavy ? SFX.heavy : SFX.hit)(); hitstop = opt.heavy ? 10 : 4; if (opt.heavy) camKick = Math.max(camKick, 26); shake = Math.max(shake, opt.heavy ? 16 : 4); }
