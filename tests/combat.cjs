@@ -161,5 +161,54 @@ async function checks() {
     }
   }
   check('render offsets leave '+poses+' simulation poses intact',poses===ORDER.length*16);
+  reset();
+  const roles=new Set();
+  for(const id of ORDER) {
+    const fighter=new Fighter(id,0,true);
+    roles.add(cpuStyle(fighter));
+    for(const lvl of [.22,.55,.95,1.4]){
+      fighter.lvl=lvl; fighter.ai.t=0;
+      const command=cpuInput(fighter,P[1]);
+      assert.ok(command && !(command.left && command.right));
+    }
+  }
+  check('six CPU styles across roster',roles.size===6);
+  check('signature tactics',cpuStyle(new Fighter('clepto',0,true))==='boxer' &&
+    cpuStyle(new Fighter('tp',0,true))==='tank' &&
+    cpuStyle(new Fighter('monie',0,true))==='kicker' &&
+    cpuStyle(new Fighter('cedrick',0,true))==='counter');
+  reset(172);
+  const bot=P[0],other=P[1];
+  bot.ai.hold=30; bot.setState('hit'); bot.stun=5;
+  const interrupted=cpuInput(bot,other);
+  check('interrupted charge releases punch',!interrupted.punch && !bot.ai.hold);
+  bot.setState('idle'); bot.ai.wait=0;
+  other.setState('punch'); other.t=0;
+  cpuInput(bot,other);
+  check('no instant threat reaction',!bot.ai.considered);
+  other.t=14; cpuInput(bot,other);
+  other.t=0; cpuInput(bot,other);
+  check('repeat tracked on next swing only',bot.ai.repeat===1);
+  bot.reset();
+  check('AI history reset',!bot.ai.repeat && !bot.ai.hold && !bot.ai.wait);
+  bot.setState('punch'); bot.atk='punch'; bot.hasHit=true; bot.t=bot.A.punch.start+3;
+  cpuInput(bot,other);
+  const retry=cpuInput(bot,other);
+  check('no reroll for the same combo link',bot.ai.linkChecked && !retry.punch && !retry.kick);
+  function swingTest(position,heavy=false){
+    reset(); const tank=P[1]=new Fighter('tp',1,true);
+    tank.setState('punch'); tank.atk='punch';
+    const a=tank.A.punch;
+    tank.t=position==='early'?0:position==='late'?a.start+a.active+1:a.start+1;
+    applyHit(P[0],tank,10,{heavy});
+    return tank;
+  }
+  check('tank startup is punishable',swingTest('early').state==='hit');
+  check('missed tank swing is punishable',swingTest('late').state==='hit');
+  check('heavy attack breaks armor',swingTest('active',true).state==='hit');
+  const tank=swingTest('active');
+  check('active armor still absorbs a light blow',tank.armorUsed && tank.state==='punch' && tank.hp===tank.maxHp-8);
+  applyHit(P[0],tank,10);
+  check('second hit interrupts armored swing',tank.state==='hit');
   process.exit(failures?1:0);
 }

@@ -1815,7 +1815,11 @@ function applyHit(att, def, dmg, opt = {}) {
     particles.push({kind:'guardArc', x:at.x, y:at.y, dir:def.dir, life:10, max:10});
     spark(at.x, at.y, '#8fd3ff', 8, 6); SFX.block(); hitstop = 3;
   } else {
-    if (styleOf(def).armor && ['punch', 'kick', 'power'].includes(def.state) && !def.armorUsed && !opt.heavy && !opt.launch && !opt.unblockable) { // tanks shrug off one light hit per swing
+    // Armor protects the committed part of a swing, leaving startup and recovery punishable.
+    const swing = def.state === 'power' ? def.A.power :
+      (def.state === 'punch' || def.state === 'kick') ? def.A[def.atk] : null;
+    if (styleOf(def).armor && swing && def.t >= Math.floor(swing.start/2) &&
+        def.t <= swing.start + swing.active && !def.armorUsed && !opt.heavy && !opt.launch && !opt.unblockable) { // tanks shrug off one light hit per swing
       def.armorUsed = true; hurt(def, dmg * 0.8); def.flash = 6; spark(at.x, at.y, '#ffffff', 6, 6); SFX.hit(); hitstop = 3;
       if (def.hp <= 0) { def.hp = 0; KO(def, att); } return; }
     const chained = def.state === 'hit' && (def.stun > 0 || !def.onGround());
@@ -2487,17 +2491,41 @@ function separate(a, b) {
 }
 
 // ---------- CPU ----------
+// Bias decisions using the same attack styles the player sees on the move list.
+function cpuStyle(f) {
+  const st = styleOf(f);
+  if (st.armor) return 'tank';
+  if (st.multi || st.k > st.p + 0.12) return 'kicker';
+  if (['sub','cedrick','nobody','ebony'].includes(f.id)) return 'counter';
+  if (f.id === 'astra' || f.id === 'trash') return 'trickster';
+  return st.spd >= 1.12 || st.combo === 'P P P' ? 'boxer' : 'balanced';
+}
 function cpuInput(f, opp) {
   const inp = { left: false, right: false, up: false, down: false, punch: false, kick: false, special: false };
   const ai = f.ai; ai.t--;
   const dist = Math.abs(opp.x - f.x), toward = opp.x > f.x ? 'right' : 'left', away = toward === 'right' ? 'left' : 'right';
   const oppAttacking = ['punch', 'kick', 'special'].includes(opp.state);
   if (f.blind > 0) { if (ai.t <= 0) { ai.act = ['left', 'right', 'punch', 'kick', null][Math.floor(Math.random() * 5)]; ai.t = 20; } if (ai.act) inp[ai.act] = true; return inp; }
-  const L0 = f.lvl == null ? 0.55 : f.lvl, edge = k => !f.prevIn[k];
+  const L0 = clamp(f.lvl == null ? 0.55 : f.lvl,0,1), edge = k => !f.prevIn[k];
+  const role = ai.role || (ai.role = cpuStyle(f));
+  const corner = away === 'left' ? f.x < 155 : f.x > W-155;
+  // Read visible attack starts, never the player's pending input.
+  if (oppAttacking && (ai.lastState !== opp.state || opp.t < ai.lastTime)) {
+    ai.repeat = ai.lastAttack === opp.atk && tick-ai.lastSeen < 150 ? Math.min(3,ai.repeat+1) : 0;
+    ai.lastAttack = opp.atk; ai.lastSeen = tick; ai.considered = false;
+  }
+  ai.lastState = opp.state; ai.lastTime = opp.t;
+  const reaction = Math.round(lerp(10,3,L0));
+  const threat = oppAttacking && opp.t >= reaction;
+  if (threat && !ai.considered && dist < 265 && f.canAct()) {
+    ai.considered = true;
+    if (Math.random() < L0) ai.t = 0;
+  }
+  if (f.state === 'hit') { ai.hold = 0; ai.act = null; ai.t = Math.min(ai.t,3); }
   if (ai.hold > 0) { ai.hold--; inp.punch = true; return inp; } // charging a power punch
   if (f.state === 'charge') return inp;
   if (f.ctrT > 0 && (f.state === 'dodge' || f.state === 'duck') && Math.random() < lerp(0.05, 0.45, L0)) { if (edge('punch')) inp.punch = true; return inp; } // counter after a dodge
-  if (f.onGround() && f.canAct() && f.bdCd <= 0 && dist < 150 && Math.random() < lerp(0.001, 0.012, L0) * (f.hp < f.maxHp * 0.4 ? 3 : 1)) { inp.bdash = true; return inp; } // jump back out of trouble
+  if (f.onGround() && f.canAct() && f.bdCd <= 0 && !corner && role !== 'tank' && dist < 195 && Math.random() < lerp(0.001, 0.012, L0) * (f.hp < f.maxHp * 0.4 ? 3 : 1)) { inp.bdash = true; return inp; } // jump back out of trouble
   // in the air: double jump now and then, and throw a jump kick on the way down
   if (!f.onGround()) {
     if (f.state === 'jump' && f.jumps === 1 && f.vy > -3 && ai.dj && edge('up')) { inp.up = true; ai.dj = false; return inp; }
@@ -2509,27 +2537,52 @@ function cpuInput(f, opp) {
   if (L0 >= 0.9 && f.canAct()) {
     const oa = opp.A && opp.atk && opp.A[opp.atk], whiff = (opp.state === 'punch' || opp.state === 'kick') && !opp.hasHit && oa && opp.t > oa.start + oa.active;
     if (whiff && dist < 210 && Math.random() < 0.55) { if (edge('punch')) inp.punch = true; return inp; }
-    if (opp.state === 'special' && dist < 340 && Math.random() < 0.65) { inp.block = true; return inp; }
+    if (threat && opp.state === 'special' && dist < 340 && Math.random() < 0.65) { inp.block = true; return inp; }
   }
+  // Decide once per link. Repeated rolls on every frame erase difficulty differences.
+  if (!f.hasHit) ai.linkChecked = false;
   // keep a combo going once a hit lands
-  if ((f.state === 'punch' || f.state === 'kick') && f.hasHit && f.chain < styleOf(f).chain - 1 && ['punch', 'kick'].includes(f.atk) && f.t > f.A[f.atk].start + 2 && Math.random() < lerp(0.2, 0.75, L0)) {
+  if ((f.state === 'punch' || f.state === 'kick') && f.hasHit && f.chain < styleOf(f).chain - 1 && ['punch', 'kick'].includes(f.atk) && f.t > f.A[f.atk].start + 2 && !ai.linkChecked) {
+    ai.linkChecked = true;
+    if (Math.random() > lerp(0.28,0.98,L0)) return inp;
     const seq = styleOf(f).combo.split(' '), k = seq[f.chain + 1] === 'K' ? 'kick' : 'punch'; if (edge(k)) inp[k] = true; return inp;
   }
   // anti-air: uppercut someone jumping in
   if (!opp.onGround() && opp.vy > -8 && dist < 210 && f.canAct() && ai.aa !== opp.jumps + '' + Math.floor(tick / 60) && Math.random() < lerp(0.05, 0.35, L0)) { ai.aa = opp.jumps + '' + Math.floor(tick / 60); inp.down = true; if (edge('punch')) inp.punch = true; return inp; }
+  // A missed decision during recovery must not consume the next special or charge.
+  if (!f.canAct()) {
+    if (f.state === 'hit' && f.stun > 1) ai.wait = Math.round(lerp(10,0,L0));
+    return inp;
+  }
+  if (ai.wait > 0) { ai.wait--; return inp; }
+  if (ai.act === 'block' && f.stun > 0) { inp.block = true; return inp; }
   if (ai.t <= 0) {
     const L = L0; ai.air = false;
     ai.t = Math.floor(lerp(rand(14, 30), rand(4, 11), clamp(L, 0, 1))); ai.act = null;
     const sp = f.activeSpecial(), ready = (f.meter >= 100 || f.stolen) && f.locked <= 0;
     const spRange = { smash: 230, axe: 200, smoke: 900, steal: 260, teleport: 900, combo: 210, cash: 900, umbrella: 900, lid: 240, moneybag: 230, alien: 900, petals: 900, grenade: 650, dbluppercut: 230, laugh: 900, fireball: 900, dropkick: 330, clone: 900, cutlass: 240, briefcase: 240, bat: 250, superslap: 230, rage: 900, phantom: 900, boombox: 900, freeze: 900, flash: 700, mic: 330, sweep: 220, angel: 900, magicball: 900, drunk: 900, diamond: 700, cdstorm: 800, dodgeball: 800, bmx: 420, groundpound: 260, '808': 800, bassdrop: 800, windmill: 260, bulldozer: 480, masterpiece: 700, midas: 420, heeldrop: 300, bossmove: 900, padslam: 800, loclash: 260, spotlight: 900 }[sp];
-    if (ready && dist < spRange && Math.random() < lerp(0.25, 0.85, L)) ai.act = 'special';
-    else if (dist < 240 && !oppAttacking && edge('punch') && Math.random() < lerp(0.04, 0.13, L)) { ai.hold = 34 + f.A.punch.start + f.A.punch.active + f.A.punch.rec; ai.t = 2; inp.punch = true; return inp; }
-    else if (oppAttacking && dist < 230 && Math.random() < lerp(0.2, 0.8, L)) { const r = Math.random(); ai.act = opp.state === 'punch' && opp.atk !== 'upper' && r < lerp(0.03, 0.25, L) ? 'bduck' : r < lerp(0.06, 0.45, L) ? 'sway' : r < 0.75 ? 'block' : away; ai.t = 18; }
-    else if (dist < 150) ai.act = Math.random() < lerp(0.3, 0.6, L) ? 'punch' : Math.random() < 0.7 ? 'kick' : away;
-    else if (dist < 220) ai.act = Math.random() < 0.3 ? 'lunge' : Math.random() < 0.4 ? 'kick' : toward;
+    if (ready && dist < spRange && edge('special') && Math.random() < lerp(0.25, 0.85, L)) ai.act = 'special';
+    else if (dist < 240 && !oppAttacking && edge('punch') && Math.random() < lerp(0.04, 0.13, L)) { ai.hold = f.A.punch.start + f.A.punch.active + 3 + POWER_READY + Math.round(lerp(10,2,L)); ai.t = 2; inp.punch = true; return inp; }
+    else if (threat && dist < 255 && Math.random() < Math.min(0.9,lerp(0.18,0.7,L) + (role === 'counter' ? 0.15 : 0) + (ai.repeat || 0)*0.06*L)) { const r = Math.random(); ai.act = opp.state === 'punch' && opp.atk !== 'upper' && r < lerp(0.03, 0.25, L) ? 'bduck' : r < lerp(0.06, 0.45, L) ? 'sway' : r < 0.75 ? 'block' : away; ai.t = 18; }
+    else if (dist < 205) {
+      if (Math.random() < 0.19*(1-L)) { ai.act = corner ? 'block' : away; ai.t = 9; return inp; }
+      const punchBias = role === 'kicker' ? 0.18 : role === 'boxer' ? 0.78 : role === 'tank' ? 0.56 : 0.47;
+      // Sometimes guard in anticipation at close range, without reading inputs.
+      const guard = role === 'counter' ? 0.33 : role === 'tank' ? 0.08 : 0.17;
+      if (Math.random() < guard && opp.state !== 'hit') {
+        ai.act = 'block'; ai.t = Math.round(lerp(18,10,L));
+      }
+      else if (styleOf(opp).armor && Math.random() < 0.95*L && edge('punch')) {
+        inp.down = inp.punch = true; return inp;
+      }
+      else if (!corner && role === 'trickster' && Math.random() < 0.18) ai.act = away;
+      else ai.act = Math.random() < punchBias ? 'punch' : 'kick';
+    }
+    else if (dist < 240) ai.act = Math.random() < (role === 'kicker' ? 0.7 : 0.34) ? 'kick' : Math.random() < 0.38 ? 'lunge' : toward;
     else if (dist < 430 && Math.random() < lerp(0.06, 0.2, L)) { ai.act = 'up'; ai.air = true; ai.dj = Math.random() < 0.55; } // jump in
     else ai.act = Math.random() < 0.05 ? 'up' : toward;
-    if (dist < 160 && ai.act !== 'special' && Math.random() < lerp(0.03, 0.12, L)) { ai.act = 'up'; ai.air = true; ai.dj = Math.random() < 0.65; } // hop over them
+    if (dist < 205 && (ai.act === 'punch' || ai.act === 'kick' || ai.act === away) &&
+        Math.random() < (corner ? 0.24 : role === 'trickster' ? 0.09 : 0.02)) { ai.act = 'up'; ai.air = true; ai.dj = Math.random() < 0.65; } // hop over them
   }
   if (ai.act === 'up') { if (edge('up')) inp.up = true; inp[toward] = true; ai.act = null; }
   else if (ai.act === 'lunge') { inp[toward] = true; if (edge('kick')) inp.kick = true; ai.act = null; }
