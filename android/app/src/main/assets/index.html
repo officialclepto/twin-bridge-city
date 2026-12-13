@@ -38,12 +38,27 @@
   #pad.lefty [data-k=block]{right:auto;left:calc(env(safe-area-inset-left) + calc(204px*var(--ps,1)))}
   #pad.lefty [data-k=special]{right:auto;left:calc(env(safe-area-inset-left) + calc(40px*var(--ps,1)))}
   #pad{opacity:var(--pa,1)}
+  #padSafe{position:fixed;inset:calc(env(safe-area-inset-top) + 58px) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);pointer-events:none}
+  #padEditor{position:fixed;inset:0;z-index:4;background:linear-gradient(#071327fa,#102d4bfa);color:white;font:bold 14px system-ui}
+  #padEditor header{display:flex;align-items:center;justify-content:center;gap:8px;padding:calc(env(safe-area-inset-top) + 5px) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+  #padEditor button{height:44px;padding:0 14px;border-radius:9px;border:1px solid #6387af;background:#173358;color:white;font:inherit}
+  #padEditor #padSave{background:#ffcf2e;color:#091128}
+  #padSave:disabled{opacity:.4}
+  #padHint{color:#badeff;margin-right:8px}
+  #pad .conflict{background:#9c172e;border-color:#ff556b}
+  #pad .b,#pad2 .b{touch-action:none;-webkit-tap-highlight-color:transparent}
+  @media(max-width:550px){#padEditor button{padding:0 7px}#padEditor{font-size:12px}#padHint{max-width:95px}}
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
 <div id="loading">LOADING FIGHTERS…</div>
 <div id="rotate">TURN YOUR PHONE SIDEWAYS ⟲</div>
+<div id="padSafe"></div>
+<div id="padEditor" hidden><header>
+  <span id="padHint">Drag buttons to move</span>
+  <button id="padClassic">Classic</button><button id="padCancel">Cancel</button><button id="padSave">Save</button>
+</header></div>
 <div id="pad">
   <div class="b dir" data-k="left">◀</div><div class="b dir" data-k="right">▶</div>
   <div class="b dir" data-k="up">▲</div><div class="b dir" data-k="down">▼</div>
@@ -742,6 +757,7 @@ function drawSettings() {
   ctx.fillStyle = 'rgba(2,6,22,0.7)'; ctx.fillRect(0, 0, W, H);
   txt('SETTINGS', W / 2, 54, 46, '#ffcf2e', 'center', 7);
   button(16, 16, 140, 52, 'BACK', closeSettings, false, 24);
+  button(W - 280, 12, 258, 66, 'EDIT TOUCH PAD', editPad, true, 23);
   const x0 = W / 2 - 420, y0 = 96, rh = 50;
   SETTING_ROWS.forEach((row, i) => { const y = y0 + i * rh, on = setIdx === i && !isTouch, [, label, t] = row;
     ctx.save(); ctx.fillStyle = on ? 'rgba(255,207,46,0.16)' : i % 2 ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.roundRect(x0, y, 840, rh - 6, 10); ctx.fill(); ctx.restore();
@@ -3502,6 +3518,7 @@ function pickTouch(i) {
   else if (!sel.locked[1]) { sel.cur[1] = i; sel.locked[1] = true; SFX.confirm(); vo(['name_' + ORDER[i]]); setTimeout(goStageSelect, 700); }
 }
 function onKeyMenu(code) {
+  if (editing) { if (code === 'Escape') leaveEditor(false); return; }
   if (paused && scene === 'fight') {
     if (paused.moves) { if (['Escape', 'Enter', 'KeyF'].includes(code)) paused.moves = false; return; }
     const items = pauseItems();
@@ -5455,10 +5472,6 @@ const touchState2 = { left: false, right: false, up: false, down: false, punch: 
 (function buildPad2() {
   const pad = document.getElementById('pad'); if (!pad) return;
   const p2 = pad.cloneNode(true); p2.id = 'pad2'; document.body.appendChild(p2);
-  p2.querySelectorAll('[data-k]').forEach(el => { const k = el.dataset.k;
-    const on = e => { e.preventDefault(); audio(); touchState2[k] = true; touchLatch2[k] = true; el.classList.add('on'); };
-    const off = e => { e.preventDefault(); touchState2[k] = false; el.classList.remove('on'); };
-    el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off); });
   const st = document.createElement('style'); st.textContent = `
   #pad2{display:none;position:fixed;inset:0;pointer-events:none;z-index:5}
   #pad2 .b{position:absolute;pointer-events:auto;border-radius:50%;background:rgba(0,0,0,.45);border:3px solid rgba(255,255,255,.55);color:#fff;font:bold 15px Impact,'Arial Black',sans-serif;display:flex;align-items:center;justify-content:center;touch-action:none}
@@ -5484,10 +5497,188 @@ const touchState2 = { left: false, right: false, up: false, down: false, punch: 
   body.split #pad2 .b{border-color:#5aa8ff}`;
   document.head.appendChild(st);
 })();
+// Each pointer owns its input until release, even outside its original element.
+const pads = ['pad','pad2'].map((id,i) => {
+  const root = document.getElementById(id);
+  return {root, buttons:Array.from(root.querySelectorAll('[data-k]')), fingers:new Map(),
+    state:i ? touchState2 : touchState, latch:i ? touchLatch2 : touchLatch};
+});
+let editing = null, lastPadMode = '', drag = null;
+const editor = document.getElementById('padEditor');
+const safe = document.getElementById('padSafe');
+function releasePads() {
+  drag = null;
+  for (const p of pads) {
+    p.fingers.clear();
+    for (const k in p.state) p.state[k] = false;
+    for (const k in p.latch) delete p.latch[k];
+    for (const el of p.buttons) el.classList.remove('on');
+  }
+}
+function syncPad(p, cancelled) {
+  for (const el of p.buttons) {
+    const k = el.dataset.k;
+    let held = false;
+    for (const finger of p.fingers.values()) if (finger.key === k) { held = true; break; }
+    if (held && !p.state[k]) p.latch[k] = true;
+    if (!held && p.state[k] && cancelled) delete p.latch[k];
+    p.state[k] = held;
+    el.classList.toggle('on',held);
+  }
+}
+function slideKey(p,x,y) {
+  let key = null, best = 1.24;
+  for (const el of p.buttons) {
+    if (!el.classList.contains('dir')) continue;
+    const b = el.getBoundingClientRect();
+    const distance = Math.hypot(x-b.left-b.width/2,y-b.top-b.height/2)/(b.width/2);
+    if (distance < best) { best = distance; key = el.dataset.k; }
+  }
+  return key;
+}
+function bindPad(p,el) {
+  el.addEventListener('pointerdown',e=>{
+    e.preventDefault();
+    if (editing) {
+      if (drag) return;
+      const b = el.getBoundingClientRect();
+      drag = {id:e.pointerId, el, dx:e.clientX-b.left, dy:e.clientY-b.top};
+    } else {
+      if (scene !== 'fight' || paused) return;
+      audio();
+      p.fingers.set(e.pointerId,{key:el.dataset.k, dir:el.classList.contains('dir')});
+      syncPad(p,false);
+    }
+    try { el.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+}
+for (const p of pads) for (const el of p.buttons) bindPad(p,el);
+window.addEventListener('pointermove',e=>{
+  if (drag && e.pointerId===drag.id) {
+    const {el,dx,dy} = drag, b = safe.getBoundingClientRect(), r = el.getBoundingClientRect();
+    const w = b.width-r.width, h = b.height-r.height;
+    if (w<=0 || h<=0) return;
+    const x = clamp(e.clientX-dx-b.left,0,w), y = clamp(e.clientY-dy-b.top,0,h);
+    editing.layout[el.dataset.k] = [x/w,y/h];
+    placeButton(el,b,x,y);
+    validateLayout();
+    return;
+  }
+  for (const p of pads) {
+    const finger = p.fingers.get(e.pointerId);
+    if (!finger || !finger.dir) continue;
+    const key = slideKey(p,e.clientX,e.clientY);
+    if (key !== finger.key) {
+      if (finger.key && !Array.from(p.fingers.values()).some(f=>f!==finger && f.key===finger.key))
+        delete p.latch[finger.key];
+      finger.key = key;
+      syncPad(p,false);
+    }
+  }
+});
+for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+  window.addEventListener(type,e=>{
+    if (drag && drag.id===e.pointerId) drag=null;
+    for (const p of pads) if (p.fingers.delete(e.pointerId)) syncPad(p,type!=='pointerup');
+  },true);
+}
+window.addEventListener('blur',releasePads);
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) releasePads(); });
+function layoutKey() { return SET.lefty ? 'padLayoutLeft' : 'padLayoutRight'; }
+function placeButton(el,b,x,y) {
+  Object.assign(el.style,{left:(b.left+x)+'px',top:(b.top+y)+'px',right:'auto',bottom:'auto'});
+}
+function overlaps(buttons) {
+  const rects=buttons.map(el=>el.getBoundingClientRect()), bad=new Set();
+  // Keep the pause control accessible on tablets and letterboxed screens.
+  const px=viewX+W/2*viewScale, py=viewY+116*viewScale;
+  rects.forEach((a,i)=>{
+    const dx=Math.max(0,Math.abs(a.left+a.width/2-px)-34*viewScale);
+    const dy=Math.max(0,Math.abs(a.top+a.height/2-py)-20*viewScale);
+    if(Math.hypot(dx,dy)<a.width/2) bad.add(buttons[i]);
+    for(let j=0;j<i;j++) {
+      const b=rects[j];
+      if (Math.hypot(a.left+a.width/2-b.left-b.width/2,a.top+a.height/2-b.top-b.height/2)
+          < (a.width+b.width)/2-1) { bad.add(buttons[i]); bad.add(buttons[j]); }
+    }
+  });
+  return bad;
+}
+function validateLayout() {
+  const bad=overlaps(pads[0].buttons);
+  for(const el of pads[0].buttons) el.classList.toggle('conflict',bad.has(el));
+  document.getElementById('padSave').disabled=!!bad.size;
+  document.getElementById('padHint').textContent=bad.size?'Move red buttons':'Drag buttons to move';
+}
+function fitPads(split,classic=false) {
+  if (!pads[0].buttons.length) return;
+  const b=safe.getBoundingClientRect();
+  if (b.width<=0 || b.height<=0) return;
+  const scale=split ? Math.min(1,b.width/654,b.height/184) :
+    Math.min(SET.padSize,b.width/540,b.height/272);
+  document.documentElement.style.setProperty('--ps',scale);
+  const layout=classic ? null : editing ? editing.layout : SET[layoutKey()];
+  for(const [i,p] of pads.entries()) {
+    p.root.classList.toggle('lefty',!split && !i && !!SET.lefty);
+    p.root.style.opacity=editing ? 1 : SET.padAlpha;
+    for (const el of p.buttons) {
+      el.removeAttribute('style');
+      el.classList.remove('conflict');
+    }
+    if (i && !split) continue;
+    // Read Classic geometry first, then anchor it inside the usable rectangle.
+    const boxes=p.buttons.map(el=>el.getBoundingClientRect());
+    p.buttons.forEach((el,j)=>{
+      const r=boxes[j], k=el.dataset.k;
+      if(split) {
+        const offset=i ? b.right-r.right : r.left-b.left;
+        const width=r.width*scale;
+        el.style.transformOrigin='top left';
+        el.style.transform='scale('+scale+')';
+        placeButton(el,b,i ? b.width-width-offset*scale : offset*scale,b.height-(innerHeight-r.top)*scale);
+      } else {
+        const pos=layout && layout[k], w=b.width-r.width,h=b.height-r.height;
+        const custom=Array.isArray(pos) && pos.length===2 && pos.every(Number.isFinite);
+        placeButton(el,b,clamp(custom ? pos[0]*w : r.left-b.left,0,w),
+          clamp(custom ? pos[1]*h : b.height-(innerHeight-r.top),0,h));
+      }
+    });
+  }
+  if(editing) validateLayout();
+  else if(!split && layout && overlaps(pads[0].buttons).size) {
+    // Resizing can invalidate a saved layout. Keep the save for its original size.
+    fitPads(false,true);
+  }
+}
+function editPad() {
+  editing={layout:{...SET[layoutKey()]}};
+  editor.hidden=false;
+  lastPadMode='';
+  padTick();
+}
+function leaveEditor(save) {
+  if (!editing || (save && document.getElementById('padSave').disabled)) return;
+  if(save) { SET[layoutKey()]=editing.layout; saveSet(); }
+  editing=null; editor.hidden=true; lastPadMode=''; padTick();
+}
+document.getElementById('padClassic').addEventListener('click',()=>{
+  editing.layout={}; drag=null; fitPads(false);
+});
+document.getElementById('padCancel').addEventListener('click',()=>leaveEditor(false));
+document.getElementById('padSave').addEventListener('click',()=>leaveEditor(true));
+window.addEventListener('resize',()=>{ releasePads(); lastPadMode=''; });
 function padTick() {
-  const split = scene === 'fight' && isTouch && mode === 2 && !NET.on && NET.split && !paused;
-  document.body.classList.toggle('split', split);
-  const p2 = document.getElementById('pad2'); if (p2) p2.style.display = split ? 'block' : 'none';
+  const visible=scene==='fight' && isTouch && !paused;
+  const split=visible && mode===2 && !NET.on && NET.split;
+  const next=editing?'editor':split?'split':visible?'solo':'off';
+  if(next!==lastPadMode) {
+    releasePads();
+    lastPadMode=next;
+    document.body.classList.toggle('split',!!split);
+    pads[0].root.style.display=visible||editing?'block':'none';
+    pads[1].root.style.display=split?'block':'none';
+    if(visible||editing) fitPads(split);
+  }
   for (const k in touchLatch2) delete touchLatch2[k];
 }
 
@@ -5523,8 +5714,8 @@ function pauseItems() {
 }
 function openPause() { if (scene !== 'fight' || paused) return; paused = { idx: 0 };
   for (const f of P) f.attackTap = null;
-  for (const k in touchState2) touchState2[k] = false;
-  for (const k in touchState) touchState[k] = false; for (const k in keys) keys[k] = false; document.querySelectorAll('#pad .on').forEach(e => e.classList.remove('on')); SFX.select(); if (window.speechSynthesis) speechSynthesis.cancel(); }
+  releasePads();
+  for (const k in keys) keys[k] = false; SFX.select(); if (window.speechSynthesis) speechSynthesis.cancel(); }
 function closePause() { paused = null; SFX.confirm(); }
 function drawPause() {
   if (paused.moves) { drawMoveList(); return; }
@@ -5544,12 +5735,12 @@ function step() {
   if (scene !== 'account') { const ae = document.getElementById('acct'); if (ae && ae.style.display !== 'none') ae.style.display = 'none'; }
   tick++; lazyTick = tick; if (tick % 120 === 0) lazyEvict();
   if (paused && scene !== 'fight') paused = null;
-  if (paused && !NET.on) { for (const k in latch) delete latch[k]; for (const k in touchLatch) delete touchLatch[k]; document.getElementById('pad').style.display = 'none'; padTick(); return; }
+  if (paused && !NET.on) { for (const k in latch) delete latch[k]; for (const k in touchLatch) delete touchLatch[k]; padTick(); return; }
   netTick();
   if (NET.on && NET.role === 'guest' && netMatchScene()) { // guest: draw what the host sends, send our buttons
     netGuestStep(); playMusic(wantTrack()); updateEffects();
     for (const k in latch) delete latch[k]; for (const k in touchLatch) delete touchLatch[k];
-    document.getElementById('pad').style.display = (scene === 'fight' && isTouch && !paused) ? 'block' : 'none'; padTick(); return;
+    padTick(); return;
   }
   if (scene === 'vs' && ++phaseT > 110) { scene = 'fight'; startRound(); }
   if (camKick > 0) camKick--;
@@ -5572,7 +5763,7 @@ function step() {
   if (!skip) updateEffects();
   netHostSend();
   for (const k in latch) delete latch[k]; for (const k in touchLatch) delete touchLatch[k];
-  document.getElementById('pad').style.display = (scene === 'fight' && isTouch && !paused) ? 'block' : 'none'; padTick();
+  padTick();
 }
 function render() {
   buttons.length = 0;
@@ -5618,14 +5809,6 @@ function canvasPoint(e) { const r = canvas.getBoundingClientRect(); return { x: 
 canvas.addEventListener('pointerdown', e => {
   audio(); const p = canvasPoint(e);
   for (let i = buttons.length - 1; i >= 0; i--) { const b = buttons[i]; if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { b.fn(); return; } }
-});
-
-// touch pad
-document.querySelectorAll('#pad [data-k]').forEach(el => {
-  const k = el.dataset.k;
-  const on = e => { e.preventDefault(); audio(); touchState[k] = true; touchLatch[k] = true; el.classList.add('on'); };
-  const off = e => { e.preventDefault(); touchState[k] = false; el.classList.remove('on'); };
-  el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
 });
 
 resize();
