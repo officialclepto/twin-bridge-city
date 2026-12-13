@@ -1319,7 +1319,30 @@ async function acctPush(force) {
   } catch (e) { console.log('[acct] push failed', e.message); } finally { acctBusy = false; }
 }
 function acctSoon() { if (!ACCT) return; clearTimeout(acctTimer); acctTimer = setTimeout(() => acctPush(false), 4000); }
-function loadCloud(c) { try { localStorage.setItem('tbc_save', c.data); } catch (e) {} location.reload(); }
+function validCloudSave(c) {
+  const record = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+  const count = n => Number.isSafeInteger(n) && n >= 0;
+  if (!c || typeof c.data !== 'string') return false;
+  let s;
+  try { s = JSON.parse(c.data); } catch (_) { return false; }
+  if (!record(s) || !record(s.prof) || !count(s.prof.xp) || s.prof.xp !== c.xp) return false;
+  // Older profiles can omit fields that get defaults at startup.
+  for (const k of ['champs','unlocked','story','daily','tcups','sg'])
+    if (k in s && !record(s[k])) return false;
+  for (const k of ['clears','stagesWon','fw','used','cups'])
+    if (k in s.prof && !record(s.prof[k])) return false;
+  for (const k of ['wins','losses','fights','streak','bestStreak','maxCombo','perfects','finishers'])
+    if (k in s.prof && !count(s.prof[k])) return false;
+  if (s.story && (!count(s.story.ch) || s.story.ch > STORY.length || !record(s.story.fails))) return false;
+  return !('cupOpen' in s) || (count(s.cupOpen) && s.cupOpen < CUPS.length);
+}
+function loadCloud(c) {
+  function fail(message) { acctUI.ok = false; acctUI.msg = message; acctRender(); }
+  if (!validCloudSave(c)) return fail('Invalid cloud save. This phone’s progress is unchanged.');
+  try { localStorage.setItem('tbc_save', c.data); }
+  catch (_) { return fail('Could not restore. Check device storage and try again.'); }
+  location.reload();
+}
 function acctToast(head, sub) { toasts.push({ t: 0, icon: null, head, title: ACCT ? ACCT.name : '', sub, col: '#5ad1ff' }); }
 
 // ---------- account screen (an HTML form over the canvas, so phones show their keyboard) ----------
@@ -5618,11 +5641,14 @@ function netLeave() { netSend({ t: 'bye' }); netReset(); paused = null; quitToTi
 function netConnected() { setTimeout(netSelSend, 300); NET.on = true; NET.status = ''; NET.err = ''; mode = 2; arc = surv = trn = story = mg = null; SFX.confirm(); vo(['versus']); goSelect(); vo(['opponent_connected']); NET.pingT = 0; }
 
 // --- messages ---
+function netClearMatchInput() {
+  Object.assign(NET, { q: [], rIn: 0, rHeld: 0, lastIn: -1, inT: 0 });
+}
 function netRecv(m) {
   if (m.t === 'sel') { const o = 1 - NET.side; NET.rPerk = m.perk || 'none'; NET.rCrew = m.crew || null; if (NET.rCrew) touchImg('crest_' + NET.rCrew); sel.cur[o] = m.cur; const was = sel.locked[o]; sel.locked[o] = m.locked; if (m.locked && !was) { SFX.confirm(); vo(['name_' + ORDER[m.cur]]); } netBothLocked(); }
   else if (m.t === 'in') { NET.rIn |= m.b; NET.rHeld = m.b; }
   else if (m.t === 'st') NET.q.push(m);
-  else if (m.t === 'start') { const st = STAGES.find(s => s.id === m.stage); if (st) stage = st; mode = 2; NET.q = []; startMatch(m.a, m.b, true); }
+  else if (m.t === 'start') { const st = STAGES.find(s => s.id === m.stage); if (st) stage = st; mode = 2; netClearMatchInput(); startMatch(m.a, m.b, true); }
   else if (m.t === 'select') { mode = 2; goSelect(); }
   else if (m.t === 'stagepick') { scene = 'select'; }
   else if (m.t === 'ping') netSend({ t: 'pong', ts: m.ts });
@@ -5648,7 +5674,7 @@ function netSelKey(code) {
   if (['KeyF', 'Enter', 'Space', 'Comma'].includes(code)) netPick(sel.cur[me]);
   if (code === 'KeyR') selRandom();
 }
-function netStart(a, b) { netSend({ t: 'start', a, b, stage: stage.id }); NET.q = []; startMatch(a, b, true); }
+function netStart(a, b) { netSend({ t: 'start', a, b, stage: stage.id }); netClearMatchInput(); startMatch(a, b, true); }
 function netRematch() { netStart(P[0].id, P[1].id); vo(['rematch'], { queue: true }); }
 function netToSelect() { netSend({ t: 'select' }); goSelect(); }
 
