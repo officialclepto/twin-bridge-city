@@ -193,13 +193,42 @@ let lazyTick = 0;
 const IMG = new Proxy(IMG_STORE, { get(t, k) { const L = LAZY[k]; if (L) { L.t = lazyTick; if (!L.on) { L.on = true; const im = new Image(); im.decoding = 'async'; if (assetHas(L.path)) im.src = L.path; t[k] = im; } } return t[k]; } });
 function lazyReg(key, path) { if (!LAZY[key]) LAZY[key] = { path, t: -1e9, on: false }; }
 function touchImg(...keys) { for (const k of keys) void IMG[k]; } // start loading ahead of time
-const LAZY_BUDGET = 360e6; // bytes of decoded art kept in memory (tablets crash well above this)
+// This covers lazy RGBA art only. Audio, GPU copies and eagerly loaded UI are separate.
+const LAZY_BUDGET = 224e6;
+const activeSheets = new Set();
+function dropImage(key) {
+  const entry = LAZY[key], im = IMG_STORE[key];
+  if (!entry || !entry.on) return;
+  entry.on = false;
+  delete IMG_STORE[key];
+  if (im && !im.complete && im.removeAttribute) im.removeAttribute('src');
+}
+function preparePair(a,b) {
+  activeSheets.clear();
+  for (const id of [a,b]) for (const dir of ['_f','_l']) activeSheets.add('atlas_'+id+dir);
+  // Release the previous pair before requesting the new sheets. Rematches reuse them.
+  for (const key of Object.keys(IMG_STORE)) {
+    if (key.startsWith('atlas_') && !activeSheets.has(key)) dropImage(key);
+  }
+  preloadFighter(a,'L'); preloadFighter(b,'R');
+}
 function lazyEvict() {
   const live = []; let total = 0;
-  for (const k in LAZY) { const L = LAZY[k], im = IMG_STORE[k]; if (!L.on || !im) continue; const b = (im.naturalWidth || 0) * (im.naturalHeight || 0) * 4; total += b; live.push([L.t, k, b]); }
+  const playing = scene === 'fight' || scene === 'vs' || scene === 'ladder';
+  for (const k in LAZY) {
+    const im = IMG_STORE[k], entry = LAZY[k];
+    if (!entry || !entry.on || !im) continue;
+    const bytes = (im.naturalWidth || 0)*(im.naturalHeight || 0)*4;
+    total += bytes;
+    if (playing && (activeSheets.has(k) || k === 'stage_'+stage.id)) continue;
+    if (bytes && lazyTick-entry.t >= 30) live.push([entry.t,k,bytes]);
+  }
   if (total <= LAZY_BUDGET) return;
-  live.sort((a, b) => a[0] - b[0]);
-  for (const [t, k, b] of live) { if (total <= LAZY_BUDGET * 0.8 || lazyTick - t < 180) break; const im = IMG_STORE[k]; if (im) im.src = ''; IMG_STORE[k] = undefined; LAZY[k].on = false; total -= b; }
+  live.sort((a,b)=>a[0]-b[0]);
+  for (const [,key,bytes] of live) {
+    if (total <= LAZY_BUDGET*0.85) break;
+    dropImage(key); total -= bytes;
+  }
 }
 // a fighter's pose frame, read straight out of its packed sheet (no copies: saves a lot of memory)
 function FRM(id, d, i) {
@@ -208,18 +237,22 @@ function FRM(id, d, i) {
   return { im, r: rects[i] };
 }
 function drawFRM(F, x, y, w, h) { const r = F.r; ctx.drawImage(F.im, r[0], r[1], r[2], r[3], x, y, w == null ? r[2] : w, h == null ? r[3] : h); }
-function preloadFighter(id) { touchImg('atlas_' + id + '_f', 'atlas_' + id + '_l', id + '_vsL', id + '_vsR', id + '_victory', id + '_front'); }
+function preloadFighter(id,side) {
+  touchImg('atlas_'+id+'_f','atlas_'+id+'_l',id+'_tile',id+'_plate');
+  if (side) touchImg(id+'_vs'+side);
+}
 const PARTS = ['torso', 'head', 'armF', 'armB', 'legF', 'legB', 'face'];
 function loadAssets() {
-  const ps = [], has = assetHas;
+  const ps = [], has = assetHas, blank = new Image();
   let done = 0; const el = document.getElementById('loading');
   const ld = (key, path, wait = true) => {
-    const im = new Image(); IMG[key] = im; if (!has(path)) return;
+    if (!has(path)) { IMG[key] = blank; return; }
+    const im = new Image(); IMG[key] = im;
     if (wait) ps.push(new Promise(r => { im.onload = im.onerror = () => { done++; if (el) el.textContent = 'LOADING FIGHTERS… ' + Math.round(100 * done / ps.length) + '%'; r(); }; }));
     im.src = path;
   };
   for (const id of ORDER) if (META[id]) for (const p of PARTS) ld(id + '_' + p, `assets/${id}_${p}.png`);
-  ld('logo', 'assets/logo.webp'); for (const id of ORDER) lazyReg(id + '_ending', `assets/${id}_ending.webp`); for (const g of ['legendary', 'round1', 'round2', 'final_round', 'fight', 'ko', 'time', 'perfect', 'you_win', 'continue', 'game_over', 'champion', 'combo', 'finish_em', 'finisher_ready']) ld('gfx_' + g, `assets/gfx_${g}.webp`); ld('menubg', 'assets/ui_menu_bg.webp'); ld('selbg', 'assets/ui_select_bg.webp'); for (const b of ['arcade', 'cpu', '2p', 'survival', 'training', 'story', 'trophy', 'profile']) ld('btn_' + b, `assets/btn_${b}.webp`); lazyReg('frame_profile', 'assets/frame_profile.webp'); for (const k of ['downtown', 'midtown', 'northend', 'southpark']) lazyReg('crest_' + k, `assets/crest_${k}.webp`); for (const k of ['train', 'car', 'bottle', 'shoe', 'paper', 'cone', 'gull', 'splash']) lazyReg('hz_' + k, `assets/hz_${k}.webp`); lazyReg('podium', 'assets/podium.webp'); for (const b of ['online', 'tournament', 'sidegames']) ld('btn_' + b, `assets/btn_${b}.webp`); for (const k of ['card_fight', 'card_online', 'card_challenges', 'card_corner', 'card_radio', 'btn_quickfight']) ld(k, `assets/${k}.webp`); for (const k of ['btn_leaderboards', 'btn_crewwar', 'bg_login']) lazyReg(k, `assets/${k}.webp`); lazyReg('bg_tournament', 'assets/bg_tournament.webp'); for (let i = 0; i < 4; i++) { lazyReg('cup_' + i, `assets/cup_${i}.webp`); lazyReg('car_' + i, `assets/car_${i}.webp`); } for (let i = 0; i < 8; i++) lazyReg('brk_' + i, `assets/brk_${i}.webp`); lazyReg('bg_daily', 'assets/bg_daily.webp'); lazyReg('boss_rush_title', 'assets/boss_rush_title.webp'); lazyReg('bg_leaderboard', 'assets/bg_leaderboard.webp');
+  ld('logo', 'assets/logo.webp'); for (const id of ORDER) lazyReg(id + '_ending', `assets/${id}_ending.webp`); for (const g of ['legendary', 'round1', 'round2', 'final_round', 'fight', 'ko', 'time', 'perfect', 'you_win', 'continue', 'game_over', 'champion', 'combo', 'finish_em', 'finisher_ready']) ld('gfx_' + g, `assets/gfx_${g}.webp`); ld('menubg', 'assets/ui_menu_bg.webp'); lazyReg('selbg', 'assets/ui_select_bg.webp'); for (const b of ['arcade', 'cpu', '2p', 'survival', 'training', 'story', 'trophy', 'profile']) ld('btn_' + b, `assets/btn_${b}.webp`); lazyReg('frame_profile', 'assets/frame_profile.webp'); for (const k of ['downtown', 'midtown', 'northend', 'southpark']) lazyReg('crest_' + k, `assets/crest_${k}.webp`); for (const k of ['train', 'car', 'bottle', 'shoe', 'paper', 'cone', 'gull', 'splash']) lazyReg('hz_' + k, `assets/hz_${k}.webp`); lazyReg('podium', 'assets/podium.webp'); for (const b of ['online', 'tournament', 'sidegames']) ld('btn_' + b, `assets/btn_${b}.webp`); for (const k of ['card_fight', 'card_online', 'card_challenges', 'card_corner', 'card_radio', 'btn_quickfight']) ld(k, `assets/${k}.webp`); for (const k of ['btn_leaderboards', 'btn_crewwar', 'bg_login']) lazyReg(k, `assets/${k}.webp`); lazyReg('bg_tournament', 'assets/bg_tournament.webp'); for (let i = 0; i < 4; i++) { lazyReg('cup_' + i, `assets/cup_${i}.webp`); lazyReg('car_' + i, `assets/car_${i}.webp`); } for (let i = 0; i < 8; i++) lazyReg('brk_' + i, `assets/brk_${i}.webp`); lazyReg('bg_daily', 'assets/bg_daily.webp'); lazyReg('boss_rush_title', 'assets/boss_rush_title.webp'); lazyReg('bg_leaderboard', 'assets/bg_leaderboard.webp');
   lazyReg('story_map', 'assets/story_map.webp'); for (let i = 1; i <= 7; i++) lazyReg('story_panel_' + i, `assets/story_panel_${i}.webp`);
   for (const n of ['pin_open', 'pin_locked', 'pin_done', 'card_choice', 'mg_ride_far', 'mg_ride_road', 'mg_lift_store', 'mg_booth', 'mg_crowd', 'bg_trophyroom']) lazyReg(n, `assets/${n}.webp`);
   for (let i = 0; i < 6; i++) lazyReg('mg_ride_obstacles_' + i, `assets/mg_ride_obstacles_${i}.webp`);
@@ -228,8 +261,8 @@ function loadAssets() {
   for (const g of ['survival', 'record', 'levelup', 'tag', 'leaderboard', 'trophies', 'daily', 'bossrush', 'story', 'training']) lazyReg('gfx_' + g, `assets/gfx_${g}.webp`);
   RANKS.forEach((r, i) => lazyReg(rankImg(i), `assets/${rankImg(i)}.webp`)); for (const a of ACH) lazyReg('ach_' + a.id, `assets/ach_${a.id}.webp`);
   for (const t of TIER) lazyReg('frame_' + t, `assets/frame_${t}.webp`); for (const p of PERKS) lazyReg('perk_' + p.id, `assets/perk_${p.id}.webp`); lazyReg('perk_locked', 'assets/perk_locked.webp');
-  for (const st of STAGES) { lazyReg('stage_' + st.id, st.img); ld('thumb_' + st.id, `assets/stage_${st.id}_thumb.webp`); }
-  for (const id of ORDER) { for (const k of ['tile', 'plate']) ld(id + '_' + k, `assets/${id}_${k}.webp`); for (const k of ['portrait', 'badge', 'front', 'victory', 'vsL', 'vsR', 'bust']) lazyReg(id + '_' + k, `assets/${id}_${k}.webp`); }
+  for (const st of STAGES) { lazyReg('stage_' + st.id, st.img); lazyReg('thumb_' + st.id, `assets/stage_${st.id}_thumb.webp`); }
+  for (const id of ORDER) { for (const k of ['tile', 'plate']) lazyReg(id + '_' + k, `assets/${id}_${k}.webp`); for (const k of ['portrait', 'badge', 'front', 'victory', 'vsL', 'vsR', 'bust']) lazyReg(id + '_' + k, `assets/${id}_${k}.webp`); }
   // poses 0-7: original sheets; 8-15: power & finisher sheets (power wind-up, power hit, finisher A, finisher B, dazed, jump, jump kick, uppercut)
   // 16-23: move-set sheets (combo hit 2, combo hit 3, second kick, walk forward, duck, dash, taunt, intro)
   // each fighter's poses come packed in one sheet per direction; cut them into separate images once loaded
@@ -695,13 +728,31 @@ const CUSTOM = {}; let customLoaded = false, customSrc = null, VOBUS = null;
 function loadCustomAudio() {
   if (customLoaded || !AC || typeof ASSET_LIST === 'undefined') return; customLoaded = true;
   VOBUS = AC.createGain(); VOBUS.gain.value = SET.vVoice ?? 1; VOBUS.connect(MASTER);
-  const first = /vo_(title|welcome_back)\./; // the opening line loads first
-  for (const p of [...ASSET_LIST.filter(x => first.test(x)), ...ASSET_LIST.filter(x => !first.test(x))]) {
-    const m = p.match(/^assets\/(?:vo|music|sfx)\/((?:vo|music|sfx)_[a-z0-9_]+)\.(?:mp3|m4a|ogg|wav)$/i); if (!m) continue;
-    fetch(p).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => AC.decodeAudioData(b, ok, no))).then(buf => {
-      CUSTOM[m[1].toLowerCase()] = buf;
-      if (m[1].startsWith('music') && MUS.want) playMusic(MUS.want);
-    }).catch(() => {});
+  // Limit simultaneous fetches and decoded buffers on the first tap.
+  const first = /(?:vo_(?:title|welcome_back)|music_title)\./;
+  for (const path of ASSET_LIST) {
+    const match = path.match(/^assets\/(?:vo|music|sfx)\/((?:vo|music|sfx)_[a-z0-9_]+)\.(?:mp3|m4a|ogg|wav)$/i);
+    if (match) audioQueue.push({path,key:match[1].toLowerCase()});
+  }
+  audioQueue.sort((a,b)=>Number(first.test(b.path))-Number(first.test(a.path)));
+  for (let i=0;i<4;i++) loadNextClip();
+}
+const audioQueue = [];
+async function loadNextClip() {
+  while (audioQueue.length) {
+    const {key,path} = audioQueue.shift();
+    try {
+      const bytes = await (await fetch(path)).arrayBuffer();
+      CUSTOM[key] = await new Promise((ok,no)=>AC.decodeAudioData(bytes,ok,no));
+      if (key.startsWith('music') && MUS.want) playMusic(MUS.want);
+    } catch (_) { /* Missing custom clips use the existing speech/synth fallback. */ }
+  }
+}
+function prioritizeClips(keys) {
+  if (!audioQueue.length) return;
+  for (let i=keys.length-1;i>=0;i--) {
+    const index=audioQueue.findIndex(item=>item.key==='vo_'+keys[i]);
+    if (index>0) audioQueue.unshift(audioQueue.splice(index,1)[0]);
   }
 }
 function customMusicKey(name) {
@@ -746,6 +797,7 @@ function stopRecordedVoice() {
 function vo(keys,opt={}) {
   if (!SET.voice || SET.vVoice === 0) return;
   if (!opt.queue) stopRecordedVoice();
+  prioritizeClips(keys);
   pendingVoices.push({keys,opt,requested:Date.now()});
   if (pendingVoices.length === 1) drainVoices(voiceGeneration);
 }
@@ -939,7 +991,7 @@ function beginTourn(me) {
   while (e.length < 8) e.push({ id: pool.length ? pool.pop() : ORDER[Math.floor(Math.random() * ORDER.length)], h: 0 });
   const order = shuffle(e);
   tourn = { cup: old.cup, party, n: old.n, picks: old.picks, me: party ? null : humans[0], e: order, tiers: [order.map((_, i) => i), [null, null, null, null], [null, null], [null]], out: false, last: null };
-  for (const x of order) preloadFighter(x.id);
+  for (const x of order) touchImg(x.id + '_tile');
   mode = 1; NET.split = false; scene = 'bracket'; phaseT = 0; SFX.gong(); vo([party ? 'party' : 'quarterfinal']);
 }
 function tournFind() { const T = tourn.tiers; for (let r = 0; r < 3; r++) for (let j = 0; j < T[r].length / 2; j++) { const a = T[r][2 * j], b = T[r][2 * j + 1]; if (a != null && b != null && T[r + 1][j] == null) return [r, j]; } return null; }
@@ -1760,7 +1812,7 @@ function startMatchCrest() { for (const c of CREWS) if (SAVE.crew === c.id) touc
 function startMatch(a, b, keepStage) {
   if (!keepStage) { const op = openStages(); stage = op[Math.floor(Math.random() * op.length)]; }
   vo(['name_' + a, 'versus', 'name_' + b], { rate: 1 });
-  preloadFighter(a); preloadFighter(b); touchImg('stage_' + stage.id); if (story) touchImg('story_map');
+  preparePair(a,b); touchImg('stage_' + stage.id); if (story) touchImg('story_map');
   P = [new Fighter(a, 0, false), new Fighter(b, 1, mode === 1)];
   for (const f of P) if (!f.cpu) {
     f.perk = NET.on ? (f.side === NET.side ? curPerk(0) : (PERKS.some(p => p.id === NET.rPerk) ? NET.rPerk : 'none')) : curPerk(mode === 2 && f.side === 1 ? 1 : 0);
@@ -1971,6 +2023,7 @@ function doKO(loser, winner) {
   loser.setState('ko'); loser.vx = winner.dir * 6; loser.vy = -8;
   SFX.ko(); shake = 20; hitstop = 14; flashT = 10; slowmo = 75; camKick = 95; camFocus = loser;
   phase = 'ko'; phaseT = 0; winner.wins++;
+  if (winner.wins >= NEED()) touchImg(winner.id+'_victory');
   winnerText = winner.c.name + ' WINS';
   const perfect = winner.hp >= winner.maxHp; vo(['ko'], { rate: 0.8 }); if (perfect) { if (winner.mx) winner.mx.perf++; vo(['perfect'], { queue: true }); texts.push({ txt: 'PERFECT!', x: W / 2, y: 260, color: '#ffcf2e', size: 70, life: 120, max: 120, gfx: 'perfect', w: 620 }); if (arc && winner === P[0]) arc.perfect++; }
 }
@@ -3241,7 +3294,7 @@ function wrapWhite(s, x, y, maxW, size) {
 }
 
 // ---------- VS screen ----------
-const TRIM = new Map();
+const TRIM = new WeakMap(); // Crops must not keep discarded art alive.
 function trimmed(im) { // crop transparent edges once so art with lots of empty space doesn't come out tiny
   if (!im || !im.width) return null; let t = TRIM.get(im); if (t) return t;
   const k = Math.min(1, 200 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
@@ -3694,9 +3747,14 @@ function drawModeButtons(a) {
     buttons.push({ x: cx - bw / 2 + 26, y: cy - bh / 2 + 8, w: bw - 52, h: bh - 16, fn: () => { menuIdx = i; startMode(MODE_IDX[i]); } });
   });
 }
-function openTitleMenu() { if (!titleMenu) { titleMenu = true; titleT = 0; hubPage = null; hubIdx = 0; SFX.confirm(); vo(ACCT && ACCT.name ? ['title', 'welcome_back'] : ['title']); if (!ACCT && !SAVE.acctAsked) { SAVE.acctAsked = 1; saveGame(); setTimeout(() => { if (scene === 'title') openAccount('start'); }, 900); } } }
+function openTitleMenu() { if (!titleMenu) {
+  for (const id of ORDER) touchImg(id+'_tile');
+  titleMenu = true; titleT = 0; hubPage = null; hubIdx = 0; SFX.confirm(); vo(ACCT && ACCT.name ? ['title', 'welcome_back'] : ['title']); if (!ACCT && !SAVE.acctAsked) { SAVE.acctAsked = 1; saveGame(); setTimeout(() => { if (scene === 'title') openAccount('start'); }, 900); } } }
 
-function goSelect() { scene = 'select'; selPage = 0; perkPick = null; sel = { cur: [0, 1], locked: [false, false] }; SFX.confirm(); vo(['choose']); }
+function goSelect() {
+  touchImg('selbg',ORDER[0]+'_plate',ORDER[1]+'_plate');
+  for(const st of STAGES) touchImg('thumb_'+st.id);
+  scene = 'select'; selPage = 0; perkPick = null; sel = { cur: [0, 1], locked: [false, false] }; SFX.confirm(); vo(['choose']); }
 function wrap(s, x, y, maxW, size) {
   ctx.font = `${size}px "Arial", sans-serif`; const words = s.split(' '); let line = '', ly = y;
   ctx.fillStyle = '#ddd'; ctx.textAlign = 'center';
@@ -3840,7 +3898,7 @@ function updateFight() {
   if (sg && sg.kind === 'car' && carTick()) return;
   if (trn) { roundTimer = 60 * FPS; if (trn.meter) P[0].meter = 100; for (const f of P) if (f.state === 'idle' && f.onGround()) f.hp = f.maxHp; }
   if (phase === 'intro') { if (phaseT === 1) { SFX.gong(); vo([round >= 3 ? 'final_round' : 'round' + round]); } if (phaseT === 60) vo(['fight'], { stinger: 'stinger', pitch: 0.5, rate: 1.05 }); if (phaseT > 95) { phase = 'fight'; phaseT = 0; } }
-  if (phase === 'fight') { roundTimer--; if (roundTimer <= 0) { roundTimer = 0; const a = P[0].hp / P[0].maxHp, b = P[1].hp / P[1].maxHp; if (a === b) { phase = 'ko'; phaseT = 0; winnerText = 'DRAW'; vo(['draw']); } else { const w = a > b ? P[0] : P[1]; w.wins++; winnerText = 'TIME! ' + w.c.name + ' WINS'; phase = 'ko'; phaseT = 0; vo(['time']); } } }
+  if (phase === 'fight') { roundTimer--; if (roundTimer <= 0) { roundTimer = 0; const a = P[0].hp / P[0].maxHp, b = P[1].hp / P[1].maxHp; if (a === b) { phase = 'ko'; phaseT = 0; winnerText = 'DRAW'; vo(['draw']); } else { const w = a > b ? P[0] : P[1]; w.wins++; if (w.wins >= NEED()) touchImg(w.id+'_victory'); winnerText = 'TIME! ' + w.c.name + ' WINS'; phase = 'ko'; phaseT = 0; vo(['time']); } } }
   if (paused && !NET.on) return;
   const ins0 = [paused ? {} : readInput(0), mode === 2 ? (NET.on ? netInput() : readInput(1)) : sg && sg.kind === 'car' ? {} : trn ? dummyInput(P[1], P[0]) : cpuInput(P[1], P[0])], ins = ins0;
   if (daily && daily.rule === 'nospecial' && ins[0]) ins[0] = Object.assign({}, ins[0], { special: false });
@@ -3993,6 +4051,13 @@ function stepCamera() {
   const fx = camFocus && slowmo > 0 ? camFocus.x : (P[0].x + P[1].x) / 2, fy = GROUND - 240;
   camZ += (tz - camZ) * 0.12; camX += (fx - camX) * 0.15; camY += (fy - camY) * 0.15;
 }
+function drawPriority(f) {
+  switch (f.state) {
+    case 'finisher': return 2;
+    case 'special': case 'punch': case 'kick': case 'power': case 'charge': return 1;
+    default: return 0;
+  }
+}
 function drawFight() {
   ctx.save();
   const hw = W / (2 * camZ), hh = H / (2 * camZ);
@@ -4005,11 +4070,10 @@ function drawFight() {
   drawHazards(false);
   if (finFx.some(e => e.type === 'dark')) { ctx.fillStyle = 'rgba(5,8,20,0.5)'; ctx.fillRect(-300, -300, W + 600, H + 600); }
   // draw the attacker in front
-  const front = f => (['special', 'punch', 'kick', 'power', 'charge'].includes(f.state) ? 1 : 0) + (f.state === 'finisher' ? 2 : 0);
-  const order = [...P].sort((a, b) => front(a) - front(b));
+  const first = drawPriority(P[0]) > drawPriority(P[1]) ? 1 : 0;
   if (P.some(f => umbrellaOf(f))) { ctx.save(); for (let i = 0; i < 14; i++) { ctx.fillStyle = i % 2 ? 'rgba(18,18,26,0.92)' : 'rgba(46,46,60,0.92)'; ctx.beginPath(); ctx.arc(i * 100 + Math.sin(tick * 0.04 + i) * 18, 70 + (i % 3) * 8, 55 + (i % 3) * 10, 0, Math.PI * 2); ctx.fill(); } ctx.restore(); }
   if (sg && sg.kind === 'car') drawCar();
-  for (const f of order) { if (f.carDummy) continue; drawTrails(f); drawFighter(f); }
+  for (let i=0;i<2;i++) { const f = P[first ^ i]; if (f.carDummy) continue; drawTrails(f); drawFighter(f); }
   drawHazards(true);
   drawFinFx();
   drawEffects();
@@ -4397,7 +4461,7 @@ function beginArcade(me) {
 }
 function goLadder() {
   scene = 'ladder'; phaseT = 0; arc.final = arc.idx === arc.ladder.length - 1;
-  const opp = arc.ladder[arc.idx]; preloadFighter(arc.me); preloadFighter(opp); if (arc.final) touchImg(arc.me + '_ending', arc.me + '_victory');
+  const opp = arc.ladder[arc.idx]; preparePair(arc.me,opp); touchImg(arc.me+'_front',opp+'_front'); if (arc.final) touchImg(arc.me + '_ending', arc.me + '_victory');
   vo([arc.final ? 'final_battle' : 'next_challenger', 'name_' + opp]);
 }
 function arcadeFight() {
@@ -5914,11 +5978,40 @@ function padTick() {
 }
 
 let last = 0, acc = 0;
+// Local QA only. Append ?perf=1 to a web build. No data is sent or saved.
+const frameStats = new URLSearchParams(location.search).get('perf') === '1'
+  ? {last:null, start:0, gaps:[], label:'Measuring…'} : null;
+function updateFrameStats(now,stats) {
+  if (stats.last == null || now-stats.last > 1000) {
+    stats.start=now; stats.gaps.length=0;
+  } else stats.gaps.push(now-stats.last);
+  stats.last=now;
+  if (now-stats.start >= 1000 && stats.gaps.length) {
+    const n=stats.gaps.length, fps=Math.round(n*1000/(now-stats.start));
+    stats.gaps.sort((a,b)=>a-b);
+    const p95=stats.gaps[Math.ceil(n*0.95)-1];
+    let bytes=0;
+    for (const im of Object.values(IMG_STORE)) {
+      if (im && im.naturalWidth) bytes+=im.naturalWidth*im.naturalHeight*4;
+    }
+    stats.label=fps+' FPS   ·   P95 '+p95.toFixed(1)+' ms   ·   ART ~'+Math.round(bytes/1e6)+' MB';
+    stats.gaps.length=0; stats.start=now;
+  }
+}
+function drawFrameStats(ts) {
+  updateFrameStats(ts,frameStats);
+  ctx.save(); ctx.fillStyle='rgba(1,8,20,0.88)'; ctx.fillRect(W/2-216,H-89,432,34);
+  txt(frameStats.label,W/2,H-72,18,'#7ff6ff','center',0); ctx.restore();
+}
 function frame(ts) {
   requestAnimationFrame(frame);
-  if (!last) last = ts; acc += Math.min(100, ts - last); last = ts;
+  const firstFrame = !last, highRefresh = ts-last < 13;
+  if (firstFrame) last = ts; acc += Math.min(100, ts - last); last = ts;
+  // Do not redraw identical simulation states on 90/120/144 Hz displays.
+  if (acc < 1000 / FPS && !firstFrame && highRefresh) return;
   while (acc >= 1000 / FPS) { step(); acc -= 1000 / FPS; }
   render();
+  if (frameStats) drawFrameStats(ts);
 }
 function wantTrack() {
   if (radioOn() || (RADIO.a && scene === 'radio')) return null;
@@ -5964,7 +6057,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sce
 function step() {
   gamepadTick();
   if (scene !== 'account') { const ae = document.getElementById('acct'); if (ae && ae.style.display !== 'none') ae.style.display = 'none'; }
-  tick++; lazyTick = tick; if (tick % 120 === 0) lazyEvict();
+  tick++; lazyTick = tick; if (tick % 60 === 0) lazyEvict();
   if (paused && scene !== 'fight') paused = null;
   if (paused && !NET.on) { for (const k in latch) delete latch[k]; for (const k in touchLatch) delete touchLatch[k]; padTick(); return; }
   netTick();
