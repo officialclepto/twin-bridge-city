@@ -1,0 +1,110 @@
+const ioFS = require('node:fs');
+const noop = () => {};
+const el = {
+  remove:noop, cloneNode:()=>({...el}), style:{},
+  classList:{add:noop, remove:noop, toggle:noop},
+  addEventListener:noop, appendChild:noop, querySelectorAll:()=>[]
+};
+const createCanvas = () => ({...el, getContext:()=>({setTransform:noop})});
+const c = createCanvas();
+Object.assign(global,{
+  window:global, location:{search:''}, innerWidth:844, innerHeight:390, ontouchstart:null,
+  Image:class {}, addEventListener:noop, requestAnimationFrame:noop,
+  document:{
+    ...el, body:el, head:el, getElementById:k=>k==='game'?c:el,
+    createElement:k=>k==='canvas'?createCanvas():el
+  },
+  localStorage:{getItem:()=>null,setItem:noop},
+  Audio:class { play(){return Promise.resolve()} pause(){} load(){} addEventListener(){} }
+});
+// Run with node tests/combat.cjs. Browser stubs leave image loading pending.
+// Drive the shipping simulation directly, with no audio, saves or network.
+const assert = require('node:assert/strict');
+const game = ioFS.readFileSync(process.argv[2] || 'android/app/src/main/assets/index.html','utf8');
+eval(game.split('<script>')[1].split('</script>')[0] + '\n(' + checks.toString() + ')()');
+
+async function checks() {
+  let failures = 0;
+  function check(name, value) {
+    console.log(value ? 'PASS' : 'FAIL', name);
+    if (!value) failures++;
+  }
+  function reset(distance=190, reverse=false) {
+    mode=2; NET.split=true; paused=null;
+    startMatch('clepto','clepto'); scene='fight'; startRound(); phase='fight'; hitstop=0;
+    P[+reverse].x=500; P[1-Number(reverse)].x=500+distance;
+    for (const f of P) { f.dir=f.x===500?1:-1; computePose(f); }
+  }
+  function advance(n) { while(n-->0) step(); }
+  for(const n of [0,2,4,10]) {
+    reset(550); hitstop=n; touchLatch.punch=touchLatch2.kick=true;
+    advance(n+1);
+    check('split taps, freeze '+n, P[0].state==='punch' && P[1].state==='kick');
+  }
+  reset(); hitstop=4; latch.KeyF=true; latch.KeyS=true; advance(5);
+  check('keyboard uppercut', P[0].atk==='upper');
+  reset(); hitstop=4; P[0].meter=100; touchLatch.special=true; advance(5);
+  check('meter special', P[0].state==='special');
+  reset(); touchLatch.punch=true; advance(1);
+  for(let i=0;i<16&&!hitstop;i++) step();
+  assert.ok(hitstop); touchLatch.kick=true; advance(hitstop+2);
+  check('kick link during real hitstop',P[0].chain===1 && P[0].state==='kick');
+  reset(550); touchState.punch=true; advance(10); touchState.punch=false; advance(25);
+  check('no replay from hold', P[0].state==='idle');
+  reset(); P[0].setState('hit'); P[0].stun=8; touchLatch.kick=true; advance(11);
+  check('old taps expire',P[0].state==='idle');
+  reset(); P[0].setState('hit'); P[0].stun=4; touchLatch.kick=true; advance(5);
+  check('late recovery tap',P[0].state==='kick');
+  reset(); hitstop=3; touchLatch.kick=true; step(); openPause(); step(); closePause(); advance(5);
+  check('pause clears queue',P[0].state==='idle');
+  reset(550); hitstop=4; touchLatch.punch=true; step(); touchLatch.kick=true; advance(4);
+  check('newest tap wins',P[0].state==='kick');
+  reset(); hitstop=3; touchLatch.kick=true; step(); startRound(); phase='fight'; advance(5);
+  check('round clears queue',P[0].state==='idle');
+  reset(); hitstop=3; touchLatch.special=true; advance(4);
+  check('no free special',P[0].state==='idle');
+  reset(); touchLatch.block=touchLatch.left=true; step();
+  check('back dodge',P[0].state==='dodge');
+  reset(); touchLatch.block=true; step();
+  check('standing guard',P[0].state==='block');
+  reset(); touchLatch.up=true; step();
+  check('jump',P[0].state==='jump');
+  reset(); touchLatch.down=true; step();
+  check('duck',P[0].state==='duck');
+  reset(); hitstop=4; touchLatch2.left=touchLatch2.kick=true; advance(5);
+  check('player two lunge',P[1].atk==='lunge');
+  reset(); hitstop=3; P[0].meter=100; daily={rule:'nospecial'}; touchLatch.special=true; advance(4);
+  check('daily ban',P[0].state==='idle'); daily=null;
+  let passed=0;
+  for(const id of ORDER) {
+    startMatch(id,id); scene='fight'; startRound(); phase='fight'; hitstop=10;
+    touchLatch.punch=touchLatch2.kick=true; advance(11);
+    if(P[0].state==='punch' && P[1].state==='kick') passed++;
+  }
+  check('roster '+passed+'/'+ORDER.length,passed===ORDER.length);
+  for(const d of [100,172,190,220,250]){
+    reset(d); touchLatch.punch=touchLatch2.punch=true; step();
+    advance(P[0].A.punch.start - P[0].t);
+    console.log('first active probe',d,P[1].x-P[0].x,P.map((f,i)=>[Math.round(f.handPoint().x-f.x),!!attackHits(f,P[1-i])]));
+    if(d>=190){ step(); console.log('second active probe',d,P.map((f,i)=>!!attackHits(f,P[1-i]))); }
+  }
+  for (const reversed of [false,true]) {
+    const results=[];
+    for (const d of [100,130,160,190,220,250]) {
+      reset(d,reversed); touchLatch.punch=touchLatch2.punch=true; advance(21);
+      results.push(P[0].hp<P[1].hp ? 2 : P[1].hp<P[0].hp ? 1 : 0);
+    }
+    check('unchanged mirror outcomes, reversed='+reversed,
+      results.join() === (reversed ? '1,1,1,1,1,1' : '2,2,2,1,1,1'));
+    console.log('mirror winners, reversed='+reversed,results);
+  }
+  reset(); P[0].cloneT=60; applyHit(P[0],P[1],10); const hp=P[1].hp;
+  openPause(); advance(30); await new Promise(r=>setTimeout(r,170));
+  check('paused clone',P[1].hp===hp);
+  closePause(); advance(6); check("echo waits six ticks",P[1].hp===hp); step(); const after=P[1].hp; advance(16);
+  check('one echo on resume',after<hp && P[1].hp===after);
+  reset(); P[0].cloneT=60; applyHit(P[0],P[1],10); startRound(); phase='fight'; advance(20);
+  await new Promise(r=>setTimeout(r,160));
+  check('no stale round damage',P[1].hp===P[1].maxHp);
+  process.exit(failures?1:0);
+}

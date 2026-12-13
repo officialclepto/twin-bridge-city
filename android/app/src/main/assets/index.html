@@ -295,7 +295,7 @@ for (const k of Object.keys(SFX)) { const synth = SFX[k]; SFX[k] = () => { const
 
 // ---------- Input ----------
 const keys = {}, latch = {};
-window.addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat) toggleSetting('music'); keys[e.code] = true; latch[e.code] = true; audio(); if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault(); onKeyMenu(e.code); });
+window.addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat) toggleSetting('music'); keys[e.code] = true; if (!e.repeat) latch[e.code] = true; audio(); if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault(); onKeyMenu(e.code); });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 const KEYMAP = [
   { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], punch: ['KeyF'], kick: ['KeyG'], special: ['KeyH'], block: ['KeyJ'] },
@@ -364,7 +364,7 @@ class Fighter {
     this.state = 'idle'; this.t = 0; this.walkPhase = 0; this.stun = 0;
     this.blind = 0; this.locked = 0; this.stolen = null; this.cigT = 0;
     this.hasHit = false; this.whiff = false; this.chopHits = 0; this.flash = 0; this.dizzy = 0; this.laugh = 0; this.dizzyChar = '$'; this.dizzyCol = '#7dff7a'; this.land = 0; this.trail = { hand: [], foot: [] }; this.jumps = 0; this.airAtk = false; this.air = false; this.flipT = 0; this.chain = 0; this.finisher = false; this.comboN = 0; this.atk = 'punch'; this.hidden = false; this.finPose = null; this.finReadyShown = false; this.holdP = 0; this.hit2 = false; this.ctrT = 0; this.bdCd = 0; this.lastBack = -99; this.backHeld = false; this.counter = false;
-    this.prevIn = {}; this.ai = { t: 30, act: null }; this.dispHp = null;
+    this.attackTap = null; this.prevIn = {}; this.ai = { t: 30, act: null }; this.dispHp = null;
     this.pose = { armF: 20, armB: -8, legF: 6, legB: -6, lean: 0, ox: 0, oy: 0, sc: 1, stretch: 1 };
   }
   get S() { return SPRITE_SCALE * this.pose.sc; }
@@ -1651,7 +1651,23 @@ function isHardFight() {
   if (surv) return !!surv.boss;
   return mode === 1 && !trn && !story && SET.diff === 'hard';
 }
+// Round-local echoes use combat ticks, including hitstop, never wall time.
+const cloneHits = [];
+function tickCloneHits() {
+  if (phase !== 'fight') { cloneHits.length = 0; return; }
+  for (let i = 0; i < cloneHits.length;) {
+    const hit = cloneHits[i];
+    if (--hit.remaining > 0) { i++; continue; }
+    cloneHits.splice(i, 1);
+    const {att, def, dmg} = hit;
+    if (phase !== 'fight' || def.state === 'ko' || !P.includes(att) || !P.includes(def)) continue;
+    applyHit(att, def, dmg, { echo: true, stun: 8, kb: 3, meter: 0, color: '#ffd23a',
+      at: { x: def.x - att.dir * 10, y: def.y - def.height * 0.6 } });
+  }
+}
 function startRound() {
+  cloneHits.length = 0;
+  if (debugContacts) debugContacts.length = 0;
   const keepM = P.map(f => f.meter >= 100 && f.locked <= 0 ? 100 : 0);
   P.forEach((f, i) => { f.reset(); f.meter = keepM[i]; f.rageT = f.cloneT = f.drunkT = f.frozenT = f.poisonT = f.burnT = f.slowT = 0; }); projectiles = []; fin = null; finFx = []; particles = []; texts = []; hazards = []; hazT = 360; hazTouch(); startMatchCrest();
   if (round === 1) P.forEach(f => { if (f.perk && f.perk !== 'none') f.perkBanner = 200; });
@@ -1694,7 +1710,26 @@ function threatened(f, opp) { // is something coming at me? (holding away from t
   if (['punch', 'kick', 'special', 'power', 'charge'].includes(opp.state) && Math.abs(opp.x - f.x) < 420) return true;
   return projectiles.some(p => p.owner === opp && Math.abs(p.x - f.x) < 380);
 }
-function circleHits(pt, r, f) { const R = hurtRect(f); const cx = clamp(pt.x, R.x0, R.x1), cy = clamp(pt.y, R.y0, R.y1); return (pt.x - cx) ** 2 + (pt.y - cy) ** 2 < r * r; }
+// Opt in with ?hitboxes=1. Record the actual samples, including early exits.
+const debugContacts = new URLSearchParams(location.search).get('hitboxes') === '1' ? [] : null;
+function drawContacts() {
+  ctx.save();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#28edff';
+  for (const f of P) {
+    const r = hurtRect(f);
+    ctx.strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+  }
+  for (const {pt, r, hit} of debugContacts) {
+    ctx.strokeStyle = hit ? '#48ff60' : '#ff475e';
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, 2 * Math.PI); ctx.stroke();
+  }
+  ctx.restore();
+}
+function circleHits(pt, r, f) { const R = hurtRect(f); const cx = clamp(pt.x, R.x0, R.x1), cy = clamp(pt.y, R.y0, R.y1); const hit = (pt.x - cx) ** 2 + (pt.y - cy) ** 2 < r * r;
+  if (debugContacts && !NET.on) debugContacts.push({pt, r, hit});
+  return hit;
+}
 
 // test the whole limb (shoulder to fist / hip to foot) so fast swings never pass through
 function limbHits(f, limb, r, opp) {
@@ -1740,7 +1775,8 @@ function applyHit(att, def, dmg, opt = {}) {
   if (att.rageT > 0) dmg *= 1.35; if (att.drunkT > 0) dmg *= 1.2;
   if (att.perk === 'heavyhands' && att.state === 'power' && dmg > 0) { dmg *= 1.3; perkFire(att, 'HEAVY HANDS!', '#ff9d2e', def); spark(def.x, def.y - def.height * 0.6, '#ff9d2e', 22, 13); shake = Math.max(shake, 8); } if (att.perk === 'firefists' && opt.meter !== 0) dmg *= 1.05;
   if (opt.meter === 0 && att.state !== 'power' && !opt.echo) dmg *= att.c.sp || 1; // each fighter's special strength
-  if (att.cloneT > 0 && !opt.echo && dmg > 0 && def.state !== 'ko') setTimeout(() => { if (def.state !== 'ko' && phase === 'fight') { applyHit(att, def, dmg * 0.5, { echo: true, stun: 8, kb: 3, meter: 0, color: '#ffd23a', at: { x: def.x - att.dir * 10, y: def.y - def.height * 0.6 } }); } }, 120);
+  if (att.cloneT > 0 && !opt.echo && dmg > 0 && def.state !== 'ko')
+    cloneHits.push({ att, def, dmg: dmg * 0.5, remaining: Math.round(FPS * 0.12) });
   const blocking = def.onGround() && !opt.unblockable && def.blind <= 0 && facing && (def.state === 'block' || (def.state === 'dodge' && def.dkind === 'duck') || (def.backHeld && ['idle', 'walk'].includes(def.state))); // ducking also guards low against kicks
   const at = opt.at || { x: (att.x + def.x) / 2, y: def.y - def.height * 0.6 };
   if (blocking) {
@@ -1789,6 +1825,7 @@ function doKO(loser, winner) {
 }
 
 function startSpecial(f, opp) {
+  f.attackTap = null;
   const sp = f.stolen ? f.stolen : f.c.special;
   if (f.stolen) f.stolen = null; else f.meter = 0;
   f.curSpecial = sp; f.setState('special'); f.vx = 0;
@@ -1800,7 +1837,9 @@ function startSpecial(f, opp) {
 function updateFighter(f, opp, inp) {
   if (f.laugh > 0) { f.laugh--; inp = { ...inp, punch: false, kick: false, special: false, down: false, up: false };
     if (f.laugh % 22 === 0) popText(['HA!', 'HAHA!', 'HEHE!'][f.laugh % 3], f.x + rand(-40, 40), f.y - f.height - 30, '#7dff7a', 30, 40); }
-  const pressed = k => inp[k] && !f.prevIn[k];
+  if (phase !== 'fight' || f.laugh > 0 || f.frozenT > 0) f.attackTap = null;
+  const tap = f.attackTap;
+  const pressed = k => (tap && tap.key === k) || (inp[k] && !f.prevIn[k]);
   f.holdP = inp.punch ? (f.holdP || 0) + 1 : 0;
   f.t++;
   if (f.flash > 0) f.flash--;
@@ -1823,11 +1862,12 @@ function updateFighter(f, opp, inp) {
   if (f.onGround()) { f.jumps = 0; f.airAtk = false; }
   const fwd = (inp.right && f.dir > 0) || (inp.left && f.dir < 0);
   const doAttack = (kind) => {
+    f.attackTap = null;
     const air = !f.onGround();
     let a = kind;
     if (air) { a = kind === 'punch' ? 'apunch' : 'akick'; f.airAtk = true; f.dir = opp.x > f.x ? 1 : -1; } // air attacks turn to face, so cross-up kicks land
-    else if (kind === 'punch' && inp.down) a = 'upper';
-    else if (kind === 'kick' && fwd && f.chain === 0) a = 'lunge';
+    else if (kind === 'punch' && (inp.down || (tap && tap.down))) a = 'upper';
+    else if (kind === 'kick' && (fwd || (tap && tap.forward)) && f.chain === 0) a = 'lunge';
     f.setState(kind); if (kind === 'punch' && f.ctrT > 0 && !air) { f.counter = true; f.ctrT = 0; } f.atk = a; f.air = air; f.whiff = f.blind > 0 && Math.random() < 0.6; SFX.swing();
     if (a === 'lunge') f.vx = f.dir * 4;
     if (a === 'upper') f.vx = f.dir * 2;
@@ -1932,6 +1972,7 @@ function updateFighter(f, opp, inp) {
   } else if (f.state === 'ko') {
     if (f.onGround()) f.vx *= 0.85;
   }
+  if (f.attackTap && --f.attackTap.life <= 0) f.attackTap = null;
   f.prevIn = { ...inp };
 }
 
@@ -3523,8 +3564,26 @@ function onKeyMenu(code) {
   else if (scene === 'trophies') { if (['Escape', 'Enter', 'KeyF', 'Space'].includes(code)) quitToTitle(); }
   else if (scene === 'fight' && code === 'Escape') openPause();
 }
+// Sample both local pads before hitstop/slow motion can discard a one-step tap.
+// Keep only the newest command. Charge duration still uses raw input.
+function sampleAttack(f, side) {
+  const pad = side === 0 ? touchLatch : NET.split ? touchLatch2 : null;
+  const edge = k => (pad && pad[k]) || KEYMAP[side][k].some(code => latch[code]);
+  const punch = edge('punch'), kick = edge('kick');
+  const special = edge('special') && (f.meter >= 100 || f.stolen)
+    && f.locked <= 0 && !(daily && daily.rule === 'nospecial' && side === 0);
+  if (f.laugh > 0 || f.frozenT > 0) { f.attackTap = null; return; }
+  if (special || punch || kick) {
+    const input = readInput(side);
+    f.attackTap = { key: special ? 'special' : punch ? 'punch' : 'kick', life: 6,
+      down: input.down, forward: input[f.dir > 0 ? 'right' : 'left'] };
+  }
+}
+
 function updateFight() {
+  if (cloneHits.length) tickCloneHits();
   if (hitstop > 0) { hitstop--; return; }
+  if (debugContacts) debugContacts.length = 0;
   phaseT++;
   if (sg && sg.kind === 'car' && carTick()) return;
   if (trn) { roundTimer = 60 * FPS; if (trn.meter) P[0].meter = 100; for (const f of P) if (f.state === 'idle' && f.onGround()) f.hp = f.maxHp; }
@@ -3675,6 +3734,7 @@ function drawFight() {
   drawHazards(true);
   drawFinFx();
   drawEffects();
+  if (debugContacts && !NET.on) drawContacts();
   ctx.restore();
   // blinded human vs CPU: fog the screen
   for (const f of P) if (f.blind > 0 && !f.cpu && mode === 1) {
@@ -5251,7 +5311,7 @@ function netToSelect() { netSend({ t: 'select' }); goSelect(); }
 
 // --- the fight: host sends the state, guest sends buttons ---
 function netInput() { const b = NET.rIn | NET.rHeld; NET.rIn = 0; return netObj(b); }
-const NET_SKIP = new Set(['c', 'm', 'frR', 'frL', 'A', 'ai', 'prevIn', 'cpu']);
+const NET_SKIP = new Set(['c', 'm', 'frR', 'frL', 'A', 'ai', 'prevIn', 'attackTap', 'cpu']);
 function netEnc(v, d) {
   if (v == null || typeof v === 'boolean' || typeof v === 'string') return v;
   if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v * 100) / 100 : 0;
@@ -5430,7 +5490,10 @@ function pauseItems() {
   L.push(['MAIN MENU', () => { paused = null; quitToTitle(); }]);
   return L;
 }
-function openPause() { if (scene !== 'fight' || paused) return; paused = { idx: 0 }; for (const k in touchState) touchState[k] = false; for (const k in keys) keys[k] = false; document.querySelectorAll('#pad .on').forEach(e => e.classList.remove('on')); SFX.select(); if (window.speechSynthesis) speechSynthesis.cancel(); }
+function openPause() { if (scene !== 'fight' || paused) return; paused = { idx: 0 };
+  for (const f of P) f.attackTap = null;
+  for (const k in touchState2) touchState2[k] = false;
+  for (const k in touchState) touchState[k] = false; for (const k in keys) keys[k] = false; document.querySelectorAll('#pad .on').forEach(e => e.classList.remove('on')); SFX.select(); if (window.speechSynthesis) speechSynthesis.cancel(); }
 function closePause() { paused = null; SFX.confirm(); }
 function drawPause() {
   if (paused.moves) { drawMoveList(); return; }
@@ -5461,6 +5524,10 @@ function step() {
   if (camKick > 0) camKick--;
   let skip = false;
   if (scene === 'fight' && slowmo > 0) { slowmo--; skip = slowmo % 3 !== 0; }
+  if (scene === 'fight' && phase === 'fight' && !paused && !NET.on) {
+    sampleAttack(P[0], 0);
+    if (mode === 2) sampleAttack(P[1], 1);
+  }
   if (scene === 'fight' && !skip) updateFight();
   if (scene === 'matchover') { for (const f of P) computePose(f); phaseT++;
     if (arc && !arc.pending && P[1].wins >= 2 && phaseT > 40 + 600) { scene = 'gameover'; phaseT = 0; vo(['game_over']); } }
