@@ -42,6 +42,9 @@
   #padEditor{position:fixed;inset:0;z-index:4;background:linear-gradient(#071327fa,#102d4bfa);color:white;font:bold 14px system-ui}
   #padEditor header{display:flex;align-items:center;justify-content:center;gap:8px;padding:calc(env(safe-area-inset-top) + 5px) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
   #padEditor button{height:44px;padding:0 14px;border-radius:9px;border:1px solid #6387af;background:#173358;color:white;font:inherit}
+  #pad.arcade .atk{border-radius:28%;background:linear-gradient(#18345bd9,#071326ef);box-shadow:inset 0 -4px 0 #0007}
+  #pad.arcade .atk.on{background:#ffcf2e}
+  #padEditor button.active{border-color:#7ff6ff;color:#7ff6ff;background:#10374b}
   #padEditor #padSave{background:#ffcf2e;color:#091128}
   #padSave:disabled{opacity:.4}
   #padHint{color:#badeff;margin-right:8px}
@@ -57,7 +60,7 @@
 <div id="padSafe"></div>
 <div id="padEditor" hidden><header>
   <span id="padHint">Drag buttons to move</span>
-  <button id="padClassic">Classic</button><button id="padCancel">Cancel</button><button id="padSave">Save</button>
+  <button id="padClassic">Classic</button><button id="padArcade">Arcade</button><button id="padCancel">Cancel</button><button id="padSave">Save</button>
 </header></div>
 <div id="pad">
   <div class="b dir" data-k="left">◀</div><div class="b dir" data-k="right">▶</div>
@@ -859,7 +862,7 @@ function drawSettings() {
   ctx.fillStyle = 'rgba(2,6,22,0.7)'; ctx.fillRect(0, 0, W, H);
   txt('SETTINGS', W / 2, 54, 46, '#ffcf2e', 'center', 7);
   button(16, 16, 140, 52, 'BACK', closeSettings, false, 24);
-  button(W - 280, 12, 258, 66, 'EDIT TOUCH PAD', editPad, true, 23);
+  button(176, 16, 242, 52, 'EDIT TOUCH PAD', editPad, true, 23);
   const x0 = W / 2 - 420, y0 = 96, rh = 50;
   SETTING_ROWS.forEach((row, i) => { const y = y0 + i * rh, on = setIdx === i && !isTouch, [, label, t] = row;
     ctx.save(); ctx.fillStyle = on ? 'rgba(255,207,46,0.16)' : i % 2 ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.roundRect(x0, y, 840, rh - 6, 10); ctx.fill(); ctx.restore();
@@ -5966,6 +5969,12 @@ function fitPads(split,classic=false) {
     Math.min(SET.padSize,b.width/540,b.height/272);
   document.documentElement.style.setProperty('--ps',scale);
   const layout=classic ? null : editing ? editing.layout : SET[layoutKey()];
+  const arcade=!split && layout?.preset==='arcade';
+  pads[0].root.classList.toggle('arcade',!!arcade);
+  if(editing) {
+    document.getElementById('padClassic').classList.toggle('active',!arcade);
+    document.getElementById('padArcade').classList.toggle('active',!!arcade);
+  }
   for(const [i,p] of pads.entries()) {
     p.root.classList.toggle('lefty',!split && !i && !!SET.lefty);
     p.root.style.opacity=editing ? 1 : SET.padAlpha;
@@ -5987,6 +5996,12 @@ function fitPads(split,classic=false) {
       } else {
         const pos=layout && layout[k], w=b.width-r.width,h=b.height-r.height;
         const custom=Array.isArray(pos) && pos.length===2 && pos.every(Number.isFinite);
+        if (arcade && !custom && !el.classList.contains('dir')) {
+          const inset=(k==='kick'||k==='special'?65:174)*scale;
+          const bottom=(k==='block'||k==='special'?173:64)*scale;
+          placeButton(el,b,(SET.lefty?inset:b.width-inset)-r.width/2,b.height-bottom-r.height/2);
+          return;
+        }
         placeButton(el,b,clamp(custom ? pos[0]*w : r.left-b.left,0,w),
           clamp(custom ? pos[1]*h : b.height-(innerHeight-r.top),0,h));
       }
@@ -6011,6 +6026,9 @@ function leaveEditor(save) {
 }
 document.getElementById('padClassic').addEventListener('click',()=>{
   editing.layout={}; drag=null; fitPads(false);
+});
+document.getElementById('padArcade').addEventListener('click',()=>{
+  editing.layout={preset:'arcade'}; drag=null; fitPads(false);
 });
 document.getElementById('padCancel').addEventListener('click',()=>leaveEditor(false));
 document.getElementById('padSave').addEventListener('click',()=>leaveEditor(true));

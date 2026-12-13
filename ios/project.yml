@@ -5,9 +5,9 @@ options:
     iOS: "15.0"
 settings:
   base:
-    MARKETING_VERSION: "5.5"
+    MARKETING_VERSION: "5.6"
     # keep in step with android versionName
-    CURRENT_PROJECT_VERSION: "1"
+    CURRENT_PROJECT_VERSION: "2"
 targets:
   TwinBridgeCity:
     type: application

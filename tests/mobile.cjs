@@ -11,7 +11,7 @@ function target(o={}) {
     emit(k,id,x,y){for(const fn of events[k]||[])fn({type:k,pointerId:id,clientX:x,clientY:y,preventDefault:noop})}
   });
 }
-const dom = Object.fromEntries(['pad','pad2','padSafe','padEditor','padSave','padClassic','padCancel','padHint'].map(k=>[k,target()]));
+const dom = Object.fromEntries(['pad','pad2','padSafe','padEditor','padSave','padClassic','padArcade','padCancel','padHint'].map(k=>[k,target()]));
 const window=target(),document=target({getElementById:k=>dom[k],body:target(),documentElement:{style:{setProperty:noop}}});
 const viewScale=390/720, W=1280, viewX=(844-W*viewScale)/2, viewY=0;
 const innerHeight=390, innerWidth=844;
@@ -80,6 +80,11 @@ function run(){
   editPad(); assert.equal(a.punch.style.left,'378px');
   dom.padClassic.emit('click'); dom.padSave.emit('click');
   assert.deepEqual(SET.padLayoutRight,{});
+  editPad(); dom.padArcade.emit('click'); assert.equal(dom.padSave.disabled,false);
+  assert.equal(a.punch.style.top,a.kick.style.top); assert.equal(a.special.style.left,'730px');
+  dom.padSave.emit('click'); assert.equal(JSON.parse(saved).padLayoutRight.preset,'arcade');
+  editPad(); dom.padClassic.emit('click'); dom.padCancel.emit('click');
+  assert.equal(SET.padLayoutRight.preset,'arcade');
   SET.padLayoutRight={punch:[742/760, (234-58)/248]};
   scene='fight'; padTick();
   assert.equal(a.punch.style.left,'648px');
@@ -89,5 +94,8 @@ function run(){
   scene='settings'; padTick();
   SET.lefty=true; editPad(); dom.padSave.emit('click');
   assert.deepEqual(SET.padLayoutLeft,{});
+  editPad(); dom.padArcade.emit('click'); assert.equal(a.special.style.left,'16px');
+  dom.padCancel.emit('click'); assert.deepEqual(SET.padLayoutLeft,{});
+  assert.ok(source.includes("button(176, 16, 242, 52, 'EDIT TOUCH PAD'"));
   console.log('PASS sliding, neutral, multi-touch, capture, cancellation, split isolation, pause, editor, overlap, save, cancel, Classic and handedness');
 }

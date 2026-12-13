@@ -52,6 +52,6 @@ jobs:
             [ -n "$TAG" ] && break
             echo "waiting for the Android release..."; sleep 30
           done
-          [ -n "$TAG" ] || TAG=$(gh release view --json tagName -q .tagName)
+          [ -n "$TAG" ] || { echo "No release for this commit. IPA remains in Actions."; exit 1; }
           gh release upload "$TAG" TwinBridgeCity.ipa --clobber
           echo "Added to $TAG"
