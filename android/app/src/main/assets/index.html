@@ -511,13 +511,13 @@ function matchDone(w) { // XP and stats after any fight against the CPU
 }
 
 // ---------- Audio buses ----------
-let MASTER = null, SFXBUS = null, MUSBUS = null, NOISEBUF = null, DIST = null, DELAY = null;
+let musicDuck = null, MASTER = null, SFXBUS = null, MUSBUS = null, NOISEBUF = null, DIST = null, DELAY = null;
 function initBuses() {
   const a = AC;
   const comp = a.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(a.destination);
   MASTER = a.createGain(); MASTER.gain.value = 0.9; MASTER.connect(comp);
   SFXBUS = a.createGain(); SFXBUS.gain.value = SET.sfx ? 0.85 * (SET.vSfx ?? 1) : 0; SFXBUS.connect(MASTER);
-  MUSBUS = a.createGain(); MUSBUS.gain.value = SET.music ? 0.42 * (SET.vMusic ?? 1) : 0; MUSBUS.connect(MASTER);
+  MUSBUS = a.createGain(); MUSBUS.gain.value = SET.music ? 0.42 * (SET.vMusic ?? 1) : 0; musicDuck = a.createGain(); MUSBUS.connect(musicDuck); musicDuck.connect(MASTER);
   NOISEBUF = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = NOISEBUF.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   DIST = a.createWaveShaper(); const c = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; c[i] = Math.tanh(x * 2.6); } DIST.curve = c; DIST.connect(MUSBUS);
   DELAY = a.createDelay(1); DELAY.delayTime.value = 0.32; const fb = a.createGain(); fb.gain.value = 0.32; const wet = a.createGain(); wet.gain.value = 0.35;
@@ -529,7 +529,9 @@ function applySettings() {
   MUSBUS.gain.setTargetAtTime(SET.music ? 0.42 * SET.vMusic : 0, AC.currentTime, 0.05); if (typeof radioVol === 'function') radioVol();
   SFXBUS.gain.setTargetAtTime(SET.sfx ? 0.85 * SET.vSfx : 0, AC.currentTime, 0.05);
   if (VOBUS) VOBUS.gain.setTargetAtTime(SET.vVoice, AC.currentTime, 0.05);
-  if (!SET.voice) { if (window.speechSynthesis) speechSynthesis.cancel(); if (window.AndroidTTS) try { AndroidTTS.stop(); } catch (e) {} }
+  if (!SET.voice || SET.vVoice === 0) {
+    stopRecordedVoice();
+    if (window.speechSynthesis) speechSynthesis.cancel(); if (window.AndroidTTS) try { AndroidTTS.stop(); } catch (e) {} }
 }
 function toggleSetting(k) { SET[k] = !SET[k]; saveSet(); applySettings(); if (k === 'music' && SET.music && AC) MUS.next = AC.currentTime + 0.05; }
 
@@ -614,10 +616,13 @@ const MUS = { want: null, cur: null, step: 0, next: 0, prevBass: null };
 function playMusic(name) {
   const ck = typeof customMusicKey === 'function' ? customMusicKey(name) : null;
   if (MUS.want === name && MUS.ck === ck) return;
+  // The title and selection menus can share a recording.
+  if (ck && MUS.ck === ck && customSrc && customSrc.loop) { MUS.want = name; return; }
   MUS.want = name; MUS.ck = ck; stopCustomMusic();
   if (ck && AC && MUSBUS) { // your own song for this screen
-    MUS.cur = null; const src = AC.createBufferSource(), g = AC.createGain(); g.gain.value = 1.6;
-    src.buffer = CUSTOM[ck]; src.loop = ck !== 'music_victory' && ck !== 'music_lose'; src.connect(g); g.connect(MUSBUS); src.start(); customSrc = src;
+    MUS.cur = null; const src = AC.createBufferSource(), g = AC.createGain(); g.gain.value = 0; g.gain.linearRampToValueAtTime(1.6, AC.currentTime + 0.075);
+    src.buffer = CUSTOM[ck]; src.loop = ck !== 'music_victory' && ck !== 'music_lose'; src.connect(g); g.connect(MUSBUS); src.start(); customSrc = src; customGain = g;
+    src.onended = () => { src.disconnect(); g.disconnect(); if (customSrc === src) customSrc = customGain = null; };
   } else startTrack(name);
 }
 function startTrack(name) { MUS.cur = name; MUS.step = 0; MUS.prevBass = null; if (AC) MUS.next = AC.currentTime + 0.06; }
@@ -695,7 +700,7 @@ function loadCustomAudio() {
     const m = p.match(/^assets\/(?:vo|music|sfx)\/((?:vo|music|sfx)_[a-z0-9_]+)\.(?:mp3|m4a|ogg|wav)$/i); if (!m) continue;
     fetch(p).then(r => r.arrayBuffer()).then(b => new Promise((ok, no) => AC.decodeAudioData(b, ok, no))).then(buf => {
       CUSTOM[m[1].toLowerCase()] = buf;
-      if (m[1].startsWith('music') && MUS.want) { const w = MUS.want; MUS.want = null; playMusic(w); }
+      if (m[1].startsWith('music') && MUS.want) playMusic(MUS.want);
     }).catch(() => {});
   }
 }
@@ -705,25 +710,70 @@ function customMusicKey(name) {
   if (!CUSTOM[k] && name === 'select' && CUSTOM.music_title) return 'music_title'; // menus share your title song (keeps playing, no restart)
   return CUSTOM[k] ? k : null;
 }
-function stopCustomMusic() { if (customSrc) { try { customSrc.stop(); } catch (e) {} customSrc = null; } }
+let customGain = null;
+function stopCustomMusic() {
+  if (!customSrc) return;
+  const now = AC.currentTime, volume = customGain.gain;
+  const current = volume.value;
+  volume.cancelScheduledValues(now);
+  volume.setValueAtTime(current,now);
+  volume.linearRampToValueAtTime(0,now+0.09);
+  try { customSrc.stop(now+0.1); } catch (_) {}
+  customSrc = customGain = null;
+}
 const VO_TEXT = { secret_challenger: 'A secret challenger has appeared!', beat_battle: 'Beat battle!', fighter_unlocked: 'New fighter unlocked!', radio: 'Twin Bridge City Radio!', radio_clepto: 'Clepto Station', radio_tp: 'T P Station', radio_locked: 'You are locked in to Twin Bridge City Radio', radio_exclusive: 'Only on Twin Bridge City Radio', title: 'Twin Bridge City. Street Legends!', choose: 'Choose your fighter', versus: 'versus', round1: 'Round one', round2: 'Round two', final_round: 'Final round',
   fight: 'Fight!', ko: 'K.O.!', perfect: 'Perfect!', time: 'Time!', draw: 'Draw game', wins: 'wins!', continue: 'Continue?', game_over: 'Game over',
   next_challenger: 'Next challenger.', final_battle: 'Final battle.', champion: 'Congratulations. The city is yours.', nice_combo: 'Nice combo!', awesome: 'Awesome!',
   unbelievable: 'Unbelievable!', finish_em: "Finish 'em!", legendary: 'Legendary!', new_challenger: 'A new challenger has arrived!', stages_unlocked: 'New stages unlocked!', shield_unlocked: 'Shield unlocked!', level_up: 'Level up!', achievement: 'Achievement unlocked!', new_record: 'New record!',
   easy: 'Easy', normal: 'Normal', hard: 'Hard mode',
   online: 'Online!', opponent_connected: 'Opponent connected!', you_win: 'You win!', you_lose: 'You lose!', rematch: 'Rematch!', tournament: 'Tournament!', party: 'Party tournament!', pass_phone: 'Pass the phone!', quarterfinal: 'Quarterfinal!', semifinal: 'Semifinal!', final: 'The final!', knocked_out: 'Knocked out!', cup_champion: 'Tournament champion!', bronze_cup: 'Bronze cup!', silver_cup: 'Silver cup!', gold_cup: 'Gold cup!', platinum_cup: 'Platinum cup!', side_games: 'Side games!', bmx_ride: 'B M X ride!', the_lift: 'The lift!', the_booth: 'The booth!', the_cypher: 'The cypher!', busted: 'Busted!', you_did_it: 'You did it!', break_it: 'Break it!', smashed: 'Smashed!', perfect_smash: 'Perfect smash!', unbreakable: 'Unbreakable!', out_of_hearts: 'Out of hearts!', car_smash: 'Car smash!', bonus_stage: 'Bonus stage!', totaled: 'Totaled!', survival: 'Survival!', boss_rush: 'Boss rush!', next_boss: 'Next boss!', daily_challenge: 'Daily challenge!', challenge_complete: 'Challenge complete!', counter: 'Counter!', cross_up: 'Cross up!', team_northend: 'Team North End!', team_southpark: 'Team South Park!', team_midtown: 'Team Midtown!', team_downtown: 'Team Downtown!', how_to_play: 'How to play.', settings: 'Settings.', welcome_back: 'Welcome back!', quick_fight: 'Quick fight!', leaderboards: 'Leaderboards!', crew_war: 'Crew war!', new_high_score: 'New high score!' };
-let voEnd = 0, voSrcs = [];
-function vo(keys, opt = {}) { // play your recorded clips if you have them all, otherwise the device voice says it
-  if (!SET.voice) return;
-  // your clip exists but is still loading (the very first tap starts the sound system): wait for it instead of using the device voice
-  const hasFile = k => typeof ASSET_LIST !== 'undefined' && ASSET_LIST.some(p => p.startsWith('assets/vo/vo_' + k + '.'));
-  if (keys.every(hasFile) && !keys.every(k => CUSTOM['vo_' + k])) { const t0 = opt.t0 || Date.now(); if (Date.now() - t0 < 4000) setTimeout(() => vo(keys, Object.assign({}, opt, { t0 })), 100); return; }
-  if (AC && VOBUS && keys.every(k => CUSTOM['vo_' + k])) {
-    if (!opt.queue) { voSrcs.forEach(x => { try { x.stop(); } catch (e) {} }); voSrcs = []; voEnd = 0; }
-    if (window.speechSynthesis) try { speechSynthesis.cancel(); } catch (e) {}
-    let t = Math.max(AC.currentTime + 0.02, opt.queue ? voEnd : 0);
-    for (const k of keys) { const b = CUSTOM['vo_' + k], x = AC.createBufferSource(); x.buffer = b; x.connect(VOBUS); x.start(t); voSrcs.push(x); t += b.duration + 0.06; }
-    voEnd = t; return;
+let voEnd = 0, voSrcs = [], voiceGeneration = 0;
+const pendingVoices = [];
+function duckForVoice() {
+  if (!musicDuck || !AC) return;
+  const gain = musicDuck.gain, now = AC.currentTime;
+  gain.cancelScheduledValues(now);
+  if (voEnd > now) {
+    gain.setTargetAtTime(0.52,now,0.022);
+    gain.setTargetAtTime(1,voEnd,0.14);
+  } else gain.setTargetAtTime(1,now,0.09);
+}
+function stopRecordedVoice() {
+  voiceGeneration++; pendingVoices.length = 0;
+  for (const src of voSrcs) { try { src.stop(); } catch (_) {} }
+  voSrcs = []; voEnd = 0; duckForVoice();
+}
+function vo(keys,opt={}) {
+  if (!SET.voice || SET.vVoice === 0) return;
+  if (!opt.queue) stopRecordedVoice();
+  pendingVoices.push({keys,opt,requested:Date.now()});
+  if (pendingVoices.length === 1) drainVoices(voiceGeneration);
+}
+function drainVoices(generation) {
+  if (generation !== voiceGeneration || !pendingVoices.length) return;
+  const {keys,opt,requested} = pendingVoices[0];
+  const loaded = keys.every(k=>CUSTOM['vo_'+k]);
+  const hasFile = k => ASSET_LIST.some(p=>p.startsWith('assets/vo/vo_'+k+'.'));
+  // Retry locally so an older clip cannot interrupt a newer call or replay on the guest.
+  if (!loaded && Date.now()-requested < 4000 && keys.every(hasFile)) {
+    setTimeout(()=>drainVoices(generation),100);
+    return;
+  }
+  pendingVoices.shift();
+  if (SET.voice && SET.vVoice !== 0) playVoiceLine(keys,opt,loaded);
+  if (pendingVoices.length) drainVoices(generation);
+}
+function playVoiceLine(keys,opt,loaded) {
+  if (AC && VOBUS && loaded) {
+    if (window.speechSynthesis) try { speechSynthesis.cancel(); } catch (_) {}
+    let t = Math.max(AC.currentTime+0.02,opt.queue ? voEnd : 0);
+    for (const k of keys) {
+      const src=AC.createBufferSource();
+      src.buffer=CUSTOM['vo_'+k]; src.connect(VOBUS);
+      src.onended=()=>{ src.disconnect(); voSrcs=voSrcs.filter(v=>v!==src); };
+      src.start(t); voSrcs.push(src); t+=src.buffer.duration+0.06;
+    }
+    voEnd=t; duckForVoice(); return;
   }
   if (opt.clipOnly) return;
   const text = keys.map(k => VO_TEXT[k] != null ? VO_TEXT[k] : k.startsWith('name_') ? SAY_NAME[k.slice(5)] : k.startsWith('fin_') ? (STYLE[k.slice(4)] || {}).finName || '' : '').join(' ');
@@ -1595,12 +1645,73 @@ const stageOpen = st => !st.lock || !!SAVE.unlocked[st.lock];
 const openStages = () => STAGES.filter(stageOpen);
 for (const st of STAGES) st.img = `assets/stage_${st.id}.webp`;
 let stage = STAGES[0];
+// Coordinates follow the artwork crop, including its overscan during camera shake.
+function stageLights(id,x,y,w,h) {
+  ctx.save();
+  ctx.translate(x,y); ctx.scale(w/1280,h/720);
+  ctx.globalCompositeOperation='lighter';
+  const time=tick/60;
+  function bloom(x,y,r,rgb,a) {
+    const g=ctx.createRadialGradient(x,y,0,x,y,r);
+    g.addColorStop(0,'rgba('+rgb+','+a+')');
+    g.addColorStop(1,'rgba('+rgb+',0)');
+    ctx.fillStyle=g; ctx.fillRect(x-r,y-r,2*r,2*r);
+  }
+  function beam(x,y,end,bottom,radius,rgb,alpha) {
+    const g=ctx.createLinearGradient(x,y,end,bottom);
+    g.addColorStop(0,'rgba('+rgb+','+alpha+')');
+    g.addColorStop(1,'rgba('+rgb+',0)');
+    ctx.fillStyle=g; ctx.beginPath(); ctx.moveTo(x-6,y); ctx.lineTo(x+6,y);
+    ctx.lineTo(end+radius,bottom); ctx.lineTo(end-radius,bottom); ctx.fill();
+  }
+  if (id==='bridge' || id==='boardwalk') {
+    const night=id==='bridge';
+    bloom(night?1136:768,night?110:429,night?96:135,night?'96,176,255':'255,119,32',0.18+0.04*Math.sin(time*1.4));
+    for(let i=0;i<36;i++){
+      const q=(i*47)%101/101;
+      const u=night ? 654+q*616 : 532+q*735;
+      const v=night ? 515+(i*17)%21 : 476+(i*23)%37;
+      const a=0.14+0.12*Math.sin(time*2.2+i*1.7);
+      ctx.fillStyle=night?'rgba(88,184,255,'+a+')':'rgba(255,167,68,'+a+')';
+      ctx.fillRect(u+6*Math.sin(time+i),v,6+i%11,1.6);
+    }
+  } else if(id==='lighthouse') {
+    const k=Math.sin(time*0.65);
+    bloom(724,91,72,'255,184,66',0.16+0.17*k*k);
+    ctx.save(); ctx.translate(724,91); ctx.rotate(k<0?Math.PI:0);
+    const g=ctx.createLinearGradient(0,0,650,0);
+    g.addColorStop(0,'rgba(255,220,145,'+(0.22*Math.abs(k))+')'); g.addColorStop(1,'rgba(255,220,145,0)');
+    ctx.fillStyle=g; ctx.beginPath(); ctx.moveTo(15,0); ctx.lineTo(700,-44+28*k);ctx.lineTo(700,60+28*k);ctx.fill();ctx.restore();
+  } else if(id==='hiphop' || id==='mma') {
+    const show=id==='hiphop';
+    for(let i=0;i<4;i++){
+      const u=(show?[239,470,810,1041]:[183,416,863,1096])[i];
+      const rgb=show?(i===0||i===3?'58,170,255':'255,101,185'):'175,209,255';
+      beam(u,42,u+(show?290*Math.sin(time*0.85+i*1.7):(640-u)*0.45),595,119,rgb,show?0.22:0.105);
+      bloom(u,42,75,rgb,0.12);
+    }
+  } else if(id==='studio') {
+    for(const u of [239,1041]) bloom(u,134,120,'255,55,160',0.12+0.06*Math.sin(time*3));
+    bloom(640,382,180,'62,120,255',0.095);
+  } else if(id==='bossbridge') {
+    for(let i=0;i<5;i++) bloom([180,532,745,927,1123][i],524,65,'28,170,255',0.14+0.055*Math.sin(time*2+i));
+    for(let i=0;i<18;i++){
+      const age=(time*1.6+i*0.618)%1;
+      ctx.strokeStyle='rgba(125,201,255,'+(0.34*(1-age))+')';
+      ctx.beginPath();ctx.ellipse(40+(i*193)%1190,568+(i*47)%143,age*17,age*4,0,0,Math.PI*2);ctx.stroke();
+    }
+  } else if(id==='downtown') {
+    for(const u of [88,342,938,1192]) bloom(u,300,128,'255,142,51',0.09+0.025*Math.cos(time*1.6+u));
+  }
+  ctx.restore();
+}
 function drawStageBg() {
   const im = stage.img && IMG['stage_' + stage.id];
   if (!im || !im.width) { ctx.drawImage(stageCanvas, -10, -10, W + 20, H + 20); return; }
   const k = (W / im.width) * Math.max(1, GROUND / (stage.floor * (im.height * W / im.width))) * 1.01;
   const w = im.width * k, h = im.height * k, top = Math.min(0, GROUND - stage.floor * h), left = (W - w) / 2;
   ctx.drawImage(im, left - 10, top - 10, w + 20, h + 20);
+  stageLights(stage.id,left-10,top-10,w+20,h+20);
   if (stage.sun) { const sx = left + stage.sun[0] * w, sy = top + stage.sun[1] * h, r = 90 + Math.sin(tick * 0.03) * 10;
     const g = ctx.createRadialGradient(sx, sy, 10, sx, sy, r * 2); g.addColorStop(0, 'rgba(255,220,120,0.35)'); g.addColorStop(1, 'rgba(255,160,60,0)');
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = g; ctx.fillRect(sx - r * 2, sy - r * 2, r * 4, r * 4); ctx.restore(); }
@@ -3145,8 +3256,8 @@ function vsCrew(side) { if (NET.on) return side === NET.side ? SAVE.crew : NET.r
 function drawVS() {
   if (!titleBg) buildTitleBg();
   ctx.drawImage(titleBg, 0, 0);
-  const e = ease(Math.min(1, phaseT / 22)), shakeV = phaseT > 18 && phaseT < 30 ? (30 - phaseT) * 0.8 : 0;
-  ctx.save(); if (shakeV) ctx.translate(rand(-shakeV, shakeV), rand(-shakeV, shakeV));
+  const e = ease(Math.min(1, phaseT / 22)), shakeV = SET.shakeOn && phaseT > 18 && phaseT < 30 ? (30 - phaseT) * 0.8 : 0;
+  ctx.save(); if (shakeV) ctx.translate(Math.sin(phaseT*2.4)*shakeV, Math.cos(phaseT*1.8)*shakeV);
   // red and blue halves with speed lines
   const half = (left) => {
     ctx.save(); ctx.beginPath();
@@ -3178,14 +3289,21 @@ function drawVS() {
   // VS slams in with lightning
   const s = 1 + Math.max(0, 1 - phaseT / 18) * 3;
   if (phaseT > 14) { ctx.save(); ctx.strokeStyle = 'rgba(255,240,150,0.9)'; ctx.lineWidth = 4; ctx.shadowColor = '#ffd23a'; ctx.shadowBlur = 20;
-    for (let k = 0; k < 3; k++) { ctx.beginPath(); let x = W / 2 + rand(-30, 30), y = 120; ctx.moveTo(x, y); for (let j = 0; j < 8; j++) { x += rand(-28, 28); y += 60; ctx.lineTo(x, y); } ctx.stroke(); } ctx.restore(); }
+    for (let k = 0; k < 3; k++) { ctx.beginPath(); let x = W / 2 + 30*Math.sin(k*17+Math.floor(phaseT/4)), y = 120; ctx.moveTo(x, y); for (let j = 0; j < 8; j++) { x += 28*Math.sin(j*43+k*17+Math.floor(phaseT/4)); y += 60; ctx.lineTo(x, y); } ctx.stroke(); } ctx.restore(); }
   ctx.save(); ctx.translate(W / 2, H / 2 - 10); ctx.scale(s, s); ctx.rotate(-0.08); txt('VS', 0, 0, 170, '#ffcf2e', 'center', 14); ctx.restore();
   ctx.restore();
-  txt(stage.name + (stage.area ? ' — ' + stage.area : ''), W / 2, 700, 20, '#ffcf2e', 'center', 4);
+  // Keep venue and fighter move names on separate lines, even on small screens.
+  ctx.save();
+  ctx.translate(W/2,495+12*(1-pe)); ctx.globalAlpha=pe;
+  ctx.fillStyle='rgba(4,9,26,0.94)'; ctx.strokeStyle='#f7b427'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.moveTo(-184,-34); ctx.lineTo(193,-34); ctx.lineTo(180,34); ctx.lineTo(-197,34); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.textBaseline='middle'; ctx.textAlign='center';
+  ctx.fillStyle='#ffcf2e'; ctx.font='bold 18px "Arial Black",sans-serif'; ctx.fillText(stage.area || 'PORT HURON',0,-14,338);
+  ctx.fillStyle='#fff'; ctx.font='bold 24px Impact,"Arial Black",sans-serif'; ctx.fillText(stage.name,0,12,340);
+  ctx.restore();
   if (arc && !arc.pending && arc.ladder) txt(arc.final ? 'FINAL BATTLE' : `ARCADE  ·  FIGHT ${arc.idx + 1} OF ${arc.ladder.length}`, W / 2, 150, 28, arc.final ? '#ff4040' : '#fff', 'center', 5);
   if (surv && !surv.pending) txt(surv.boss ? 'BOSS RUSH  ·  BOSS ' + (surv.n + 1) + ' OF 4' : 'SURVIVAL  ·  OPPONENT ' + (surv.n + 1), W / 2, 150, 28, '#ff5a5a', 'center', 5);
   if (story && STORY[story.cur]) txt((STORY[story.cur].boss ? 'FINAL BOSS  ·  ' : 'CHAPTER ' + (story.cur + 1) + '  ·  ') + STORY[story.cur].t, W / 2, 150, 28, STORY[story.cur].boss ? '#ff4040' : '#ffcf2e', 'center', 5);
-  if (phaseT === 18) { SFX.heavy(); }
   [0, 1].forEach(sd => { const c = crewOf(vsCrew(sd)), im = c && IMG['crest_' + c.id]; if (im && im.width) { const sz = 96, s2 = sz / Math.max(im.width, im.height), x = sd ? W - 80 : 80; ctx.drawImage(im, x - im.width * s2 / 2, 76 - im.height * s2 / 2, im.width * s2, im.height * s2); } });
 }
 
@@ -3787,7 +3905,14 @@ function drawTrails(f) {
   ctx.restore();
 }
 function updateEffects() {
-  for (const p of particles) { p.life--; if (p.vx != null) { p.x += p.vx; p.y += p.vy; } if (p.kind === 'spark') { p.vx *= 0.9; p.vy = p.vy * 0.9 + 0.3; } if (p.kind === 'puff') { p.r += 0.4; p.vx *= 0.97; } }
+  for (const p of particles) { p.life--; if (p.vx != null) { p.x += p.vx; p.y += p.vy; } if (p.kind === 'spark') { p.vx *= 0.9; p.vy = p.vy * 0.9 + 0.3; } if (p.kind === 'puff') { p.r += 0.4; p.vx *= 0.97; }
+    else if (p.kind === 'rain') { if (p.y > GROUND + 20) p.life = 0; }
+    else if (p.kind === 'snow') { p.x += Math.sin(p.life * 0.03) * 0.5; if (p.y > GROUND + 30) p.life = 0; }
+    else if (p.kind === 'leaf') { p.x += Math.sin(p.life * 0.05) * 0.8; p.rot += 0.04; if (p.y > GROUND + 10) p.life = 0; }
+    else if (p.kind === 'petal') { p.vy += 0.05; }
+    else if (p.kind === 'bill') { p.vy += 0.15; p.vx *= 0.97; }
+    else if (p.kind === 'coin') { p.vy += 0.35; }
+  }
   particles = particles.filter(p => p.life > 0);
   for (const t of texts) { t.life--; if (!t.combo) t.y -= 0.6; } texts = texts.filter(t => t.life > 0);
   if (shake > 0) shake *= 0.85; if (shake < 0.5) shake = 0; if (flashT > 0) flashT--;
@@ -3811,13 +3936,13 @@ function drawEffects() {
     }
     else if (p.kind === 'ring') { ctx.strokeStyle = p.color; ctx.globalAlpha = a; ctx.lineWidth = 6 * a; ctx.beginPath(); ctx.arc(p.x, p.y, (1 - a) * 70 + 10, 0, Math.PI * 2); ctx.stroke(); }
     else if (p.kind === 'puff') { ctx.globalAlpha = a * 0.55; ctx.fillStyle = p.c || '#d4d4d4'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); }
-    else if (p.kind === 'rain') { if (p.y > GROUND + 20) p.life = 0; ctx.strokeStyle = 'rgba(190,210,255,0.45)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 3, p.y - 22); ctx.stroke(); }
-    else if (p.kind === 'snow') { p.x += Math.sin(p.life * 0.03) * 0.5; if (p.y > GROUND + 30) p.life = 0; ctx.globalAlpha = 0.85; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); }
+    else if (p.kind === 'rain') {  ctx.strokeStyle = 'rgba(190,210,255,0.45)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 3, p.y - 22); ctx.stroke(); }
+    else if (p.kind === 'snow') {  ctx.globalAlpha = 0.85; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); }
     else if (p.kind === 'haze') { const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r); g.addColorStop(0, `rgba(${p.c},${0.14 * Math.sin(Math.PI * a)})`); g.addColorStop(1, `rgba(${p.c},0)`); ctx.fillStyle = g; ctx.fillRect(p.x - p.r, p.y - p.r, p.r * 2, p.r * 2); }
-    else if (p.kind === 'leaf') { p.x += Math.sin(p.life * 0.05) * 0.8; p.rot += 0.04; if (p.y > GROUND + 10) p.life = 0; ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c; ctx.beginPath(); ctx.ellipse(0, 0, 9, 4.5, 0, 0, Math.PI * 2); ctx.fill(); }
-    else if (p.kind === 'petal') { p.vy += 0.05; ctx.globalAlpha = a; ctx.translate(p.x, p.y); ctx.rotate(p.rot + p.life * 0.2); ctx.fillStyle = '#e8213f'; ctx.beginPath(); ctx.ellipse(0, 0, 8, 4.5, 0, 0, Math.PI * 2); ctx.fill(); }
-    else if (p.kind === 'bill') { p.vy += 0.15; p.vx *= 0.97; ctx.globalAlpha = a; ctx.translate(p.x, p.y); ctx.rotate(p.rot + p.life * 0.15); ctx.fillStyle = '#5fbf5a'; ctx.fillRect(-14, -7, 28, 14); ctx.fillStyle = '#2f7a2c'; ctx.fillRect(-4, -4, 8, 8); }
-    else if (p.kind === 'coin') { p.vy += 0.35; ctx.globalAlpha = a; ctx.fillStyle = '#ffcf2e'; ctx.strokeStyle = '#8a6410'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(p.x, p.y, 8 * Math.abs(Math.cos(p.life * 0.3)) + 2, 8, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    else if (p.kind === 'leaf') {  ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c; ctx.beginPath(); ctx.ellipse(0, 0, 9, 4.5, 0, 0, Math.PI * 2); ctx.fill(); }
+    else if (p.kind === 'petal') {  ctx.globalAlpha = a; ctx.translate(p.x, p.y); ctx.rotate(p.rot + p.life * 0.2); ctx.fillStyle = '#e8213f'; ctx.beginPath(); ctx.ellipse(0, 0, 8, 4.5, 0, 0, Math.PI * 2); ctx.fill(); }
+    else if (p.kind === 'bill') {  ctx.globalAlpha = a; ctx.translate(p.x, p.y); ctx.rotate(p.rot + p.life * 0.15); ctx.fillStyle = '#5fbf5a'; ctx.fillRect(-14, -7, 28, 14); ctx.fillStyle = '#2f7a2c'; ctx.fillRect(-4, -4, 8, 8); }
+    else if (p.kind === 'coin') {  ctx.globalAlpha = a; ctx.fillStyle = '#ffcf2e'; ctx.strokeStyle = '#8a6410'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(p.x, p.y, 8 * Math.abs(Math.cos(p.life * 0.3)) + 2, 8, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
     else if (p.kind === 'bulletfx') { ctx.strokeStyle = 'rgba(255,225,150,0.95)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y - 70); ctx.stroke(); ctx.fillStyle = '#b8862a'; ctx.fillRect(p.x - 4, p.y - 4, 8, 12); if (p.y > GROUND) p.life = 0; }
     else if (p.kind === 'star') { ctx.globalAlpha = a; ctx.fillStyle = p.c || '#d7a8ff'; ctx.translate(p.x, p.y); ctx.rotate(p.life * 0.3); ctx.fillRect(-6, -6, 12, 12); }
     ctx.restore();
@@ -5848,7 +5973,11 @@ function step() {
     for (const k in latch) delete latch[k]; for (const k in touchLatch) delete touchLatch[k];
     padTick(); return;
   }
-  if (scene === 'vs' && ++phaseT > 110) { scene = 'fight'; startRound(); }
+  if (scene === 'vs') {
+    phaseT++;
+    if (phaseT === 18) SFX.heavy();
+    if (phaseT > 110) { scene = 'fight'; startRound(); }
+  }
   if (camKick > 0) camKick--;
   let skip = false;
   if (scene === 'fight' && slowmo > 0) { slowmo--; skip = slowmo % 3 !== 0; }
