@@ -82,22 +82,36 @@ async function checks() {
     if(P[0].state==='punch' && P[1].state==='kick') passed++;
   }
   check('roster '+passed+'/'+ORDER.length,passed===ORDER.length);
-  for(const d of [100,172,190,220,250]){
-    reset(d); touchLatch.punch=touchLatch2.punch=true; step();
-    advance(P[0].A.punch.start - P[0].t);
-    console.log('first active probe',d,P[1].x-P[0].x,P.map((f,i)=>[Math.round(f.handPoint().x-f.x),!!attackHits(f,P[1-i])]));
-    if(d>=190){ step(); console.log('second active probe',d,P.map((f,i)=>!!attackHits(f,P[1-i]))); }
-  }
   for (const reversed of [false,true]) {
-    const results=[];
     for (const d of [100,130,160,190,220,250]) {
       reset(d,reversed); touchLatch.punch=touchLatch2.punch=true; advance(21);
-      results.push(P[0].hp<P[1].hp ? 2 : P[1].hp<P[0].hp ? 1 : 0);
+      assert.ok(P.every(f=>f.whiff && f.hp===f.maxHp && !f.hasHit), 'mutual clash '+d);
     }
-    check('unchanged mirror outcomes, reversed='+reversed,
-      results.join() === (reversed ? '1,1,1,1,1,1' : '2,2,2,1,1,1'));
-    console.log('mirror winners, reversed='+reversed,results);
+    check('six Clepto clashes, reversed='+reversed,true);
+    for (const early of [0,1]) {
+      reset(190,reversed);
+      const pads=[touchLatch,touchLatch2];
+      pads[early].punch=true; step(); pads[1-early].punch=true; advance(18);
+      check('earlier punch wins, side '+early+' reversed='+reversed,
+        P[early].hp===P[early].maxHp && P[1-early].hp<P[1-early].maxHp);
+    }
   }
+  reset(550); touchLatch.punch=touchLatch2.punch=true; advance(15);
+  check('out of range swings do not clash',P.every(f=>!f.whiff && f.hp===f.maxHp));
+  let clashes=0;
+  for (const id of ORDER) {
+    startMatch(id,id); scene='fight';
+    for(const move of ['punch','kick']) for(const side of [0,1]) {
+      startRound(); phase='fight'; hitstop=0;
+      P[side].x=500; P[1-side].x=690;
+      for(const f of P) { f.dir=f.x===500?1:-1; computePose(f); }
+      touchLatch[move]=touchLatch2[move]=true;
+      advance(P[0].A[move].start+P[0].A[move].active+2);
+      assert.ok(P.every(f=>f.hp===f.maxHp && f.whiff), id+' '+move+' side '+side);
+      clashes++;
+    }
+  }
+  check('mirrored roster clashes '+clashes,clashes===ORDER.length*4);
   reset(); P[0].cloneT=60; applyHit(P[0],P[1],10); const hp=P[1].hp;
   openPause(); advance(30); await new Promise(r=>setTimeout(r,170));
   check('paused clone',P[1].hp===hp);

@@ -1732,9 +1732,9 @@ function circleHits(pt, r, f) { const R = hurtRect(f); const cx = clamp(pt.x, R.
 }
 
 // test the whole limb (shoulder to fist / hip to foot) so fast swings never pass through
-function limbHits(f, limb, r, opp) {
+function limbHits(f, limb, r, opp, reach) {
   if (f.fr) {
-    const e = f.fe, R = f.fpt(e.reach), C = f.fpt([e.reach[0] * 0.3, e.reach[1] * 0.55]), ext = f.pose.reachExt || 0;
+    const v = reach || f.fe.reach, R = f.fpt(v), C = f.fpt([v[0] * 0.3, v[1] * 0.55]), ext = f.pose.reachExt || 0;
     const E = { x: R.x + f.dir * ext, y: R.y };
     for (let i = 6; i >= 0; i--) { const pt = { x: lerp(C.x, E.x, i / 6), y: lerp(C.y, E.y, i / 6) }; if (circleHits(pt, r, opp)) return pt; }
     return null;
@@ -1747,13 +1747,22 @@ function limbHits(f, limb, r, opp) {
   for (const pt of pts) if (circleHits(pt, r, opp)) return pt;
   return null;
 }
+// Use a common local contact point for both drawings of a normal strike.
+// Rendering, special moves and projectiles retain their original anchors.
+function strikeReach(f) {
+  const i = f.pose.frame || 0;
+  const a = f.frR && f.frR[i], b = f.frL && f.frL[i];
+  if (!a || !b) return f.fe.reach;
+  return [(a.reach[0] + b.reach[0]) / 2, (a.reach[1] + b.reach[1]) / 2];
+}
 function attackHits(f, opp) {
   if (opp.state === 'duck' && f.state === 'punch' && (f.atk === 'punch') && !f.air) { // standing punches sail over a ducking opponent
     if (!f.duckTold && Math.abs(opp.x - f.x) < 260) { f.duckTold = true; popText('DUCKED!', opp.x, opp.y - opp.height * 0.6, '#7ff6ff', 30, 40); } return null; }
   const limb = f.state === 'punch' ? 'front' : 'leg';
-  let pt = limbHits(f, limb, f.air ? 36 : 30, opp);
+  const reach = f.fr && strikeReach(f);
+  const pt = limbHits(f, limb, f.air ? 36 : 30, opp, reach);
   if (pt || !f.fr) return pt;
-  const h = f.handPoint();
+  const h = f.fpt(reach);
   const extra = (f.atk === 'kick' || f.atk === 'lunge') ? [[0, 60], [-f.dir * 20, 110]] : f.atk === 'upper' ? [[0, -60], [0, -120], [-f.dir * 20, -170]] : f.atk === 'akick' ? [[0, 50], [-f.dir * 30, 100], [f.dir * 10, 140]] : f.atk === 'apunch' ? [[0, 40], [0, 80]] : [];
   for (const [dx, dy] of extra) { const q = { x: h.x + dx, y: h.y + dy }; if (circleHits(q, 34, opp)) return q; }
   return null;
@@ -3580,6 +3589,27 @@ function sampleAttack(f, side) {
   }
 }
 
+// Check both ordinary strikes against the same pose before either fighter
+// can interrupt the other. Fighter timers advance at the start of updateFighter.
+function strikeDue(f) {
+  if ((f.state !== 'punch' && f.state !== 'kick') || f.whiff) return false;
+  const a = f.A[f.atk] || f.A[f.state];
+  if (f.hasHit && !(styleOf(f).multi && f.atk === 'kick' && !f.hit2 && f.t + 1 === a.start + 4)) return false;
+  return f.t >= a.start && f.t < a.start + a.active;
+}
+function checkClash(a, b) {
+  if (!strikeDue(a) || !strikeDue(b)) return;
+  const left = attackHits(a, b), right = attackHits(b, a);
+  if (!left || !right) return;
+  // Spend both swings without granting a hit-confirm or changing recovery.
+  a.hasHit = b.hasHit = false;
+  a.whiff = b.whiff = true;
+  const x = (left.x + right.x) / 2, y = (left.y + right.y) / 2;
+  spark(x, y, '#9cfaff', 10, 8);
+  SFX.clang();
+  hitstop = Math.max(hitstop, 3);
+}
+
 function updateFight() {
   if (cloneHits.length) tickCloneHits();
   if (hitstop > 0) { hitstop--; return; }
@@ -3596,6 +3626,7 @@ function updateFight() {
   const none = { left: false, right: false, up: false, down: false, punch: false, kick: false, special: false };
   if (phase === 'finish' && fin && !fin.w.cpu) { const k = P.indexOf(fin.w), inp = ins[k];
     if (inp.special && phaseT > 20 && fin.w.canAct() && fin.w.onGround()) startFinisher(); ins[k] = { ...inp, special: false }; }
+  if (phase === 'fight') checkClash(P[0], P[1]);
   for (let i = 0; i < 2; i++) updateFighter(P[i], P[1 - i], phase === 'fight' || (phase === 'finish' && fin && P[i] === fin.w && !fin.w.cpu) ? ins[i] : none);
   for (let i = 0; i < 2; i++) physics(P[i], P[1 - i]);
   if (phase === 'fight' && !trn) for (const f of P) if (f.wins >= NEED() - 1 && f.meter >= 50 && !f.finReadyShown) { f.finReadyShown = true; texts.push({ txt: 'FINISHER READY', x: f.side === 0 ? 260 : W - 260, y: 240, color: '#ffcf2e', size: 34, life: 110, max: 110, gfx: 'finisher_ready', w: 300 }); }
