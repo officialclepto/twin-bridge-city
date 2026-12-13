@@ -120,5 +120,46 @@ async function checks() {
   reset(); P[0].cloneT=60; applyHit(P[0],P[1],10); startRound(); phase='fight'; advance(20);
   await new Promise(r=>setTimeout(r,160));
   check('no stale round damage',P[1].hp===P[1].maxHp);
+  function counter(defense) {
+    reset(); P[0].ctrT=40; touchLatch.punch=true;
+    if(defense==='guard') touchState2.block=true;
+    if(defense==='evade') { P[1].setState('dodge'); P[1].dkind='back'; }
+    for(let i=0;i<16&&!P[0].hasHit;i++) step();
+    touchState2.block=false;
+    return texts.some(t=>t.txt==='COUNTER!');
+  }
+  check('clean counter gets eight ticks',counter('none') && hitstop===8);
+  check('blocked counter has guard feedback only',!counter('guard') && hitstop===3);
+  check('evaded counter has no impact freeze',!counter('evade') && !hitstop && P[1].ctrT>0);
+  reset(); camKick=20; advance(4);
+  check('camera tracks on simulation ticks',camZ>1 && camZ<1.08);
+  const zoom=camZ; openPause(); advance(8);
+  check('paused zoom holds',camZ===zoom); closePause();
+  startRound();
+  check('new round clears camera',camZ===1 && shake===0);
+  reset(550); touchState.right=true; advance(6); touchState.right=false;
+  const stopX=P[0].x; advance(6);
+  check('Clepto plants feet within four units',P[0].vx===0 && P[0].x-stopX<4);
+  reset(); const defender=P[1]; defender.setState('block');
+  applyHit(P[0],defender,10);
+  check('guard chip and recoil',Math.abs(defender.hp-(defender.maxHp-1.2))<1e-6 &&
+    defender.vx===4 && particles.some(p=>p.kind==='guardArc'));
+  reset(); P[1].setState('dodge'); P[1].dkind='back'; P[1].t=12; P[0].setState('punch');
+  applyHit(P[0],P[1],10);
+  check('successful dodge cue',P[1].hp===P[1].maxHp && particles.some(p=>p.kind==='slip'));
+  let poses=0;
+  for(const id of ORDER) for(const dir of [-1,1]){
+    const f=new Fighter(id,0,false); f.dir=dir;
+    for(const state of ['idle','walk','dodge','hit','block','jump','punch','kick']){
+      f.setState(state); f.stun=6; f.vx=-dir*4; f.dkind='back';
+      if(state==='kick') f.atk='kick';
+      computePose(f);
+      const before=JSON.stringify(f.pose), visual=displayPose(f);
+      assert.ok([visual.sx,visual.sy,visual.ox,visual.oy,visual.lean].every(Number.isFinite));
+      assert.equal(JSON.stringify(f.pose),before);
+      poses++;
+    }
+  }
+  check('render offsets leave '+poses+' simulation poses intact',poses===ORDER.length*16);
   process.exit(failures?1:0);
 }

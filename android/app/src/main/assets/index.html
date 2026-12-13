@@ -1688,6 +1688,7 @@ function startRound() {
   P.forEach((f, i) => { f.reset(); f.meter = keepM[i]; f.rageT = f.cloneT = f.drunkT = f.frozenT = f.poisonT = f.burnT = f.slowT = 0; }); projectiles = []; fin = null; finFx = []; particles = []; texts = []; hazards = []; hazT = 360; hazTouch(); startMatchCrest();
   if (round === 1) P.forEach(f => { if (f.perk && f.perk !== 'none') f.perkBanner = 200; });
   roundTimer = 60 * FPS; phase = 'intro'; phaseT = 0; camKick = 0; slowmo = 0; camFocus = null;
+  camZ = 1; camX = W / 2; camY = GROUND - 240; shake = 0; hitstop = 0; flashT = 0;
   if (surv && surv.hp != null && P[0]) P[0].hp = Math.max(1, Math.min(P[0].maxHp, surv.hp));
   if (sg && sg.kind === 'car') { roundTimer = 30 * FPS; sg.x = W / 2; }
   if (daily && daily.rule === 'half') P[0].hp = Math.round(P[0].maxHp / 2); if (daily && daily.rule === 'speed') roundTimer = 30 * FPS;
@@ -1791,7 +1792,9 @@ function hurt(f, d) { // the SHIELD bar soaks up damage before health
   if (f.perk === 'secondwind' && !f.swUsed && f.hp > 0 && f.hp < f.maxHp * 0.15) { f.swUsed = true; f.hp += f.maxHp * 0.3; perkFire(f); popText('SECOND WIND!', f.x, f.y - f.height - 70, '#5aff8a', 42, 80); spark(f.x, f.y - f.height * 0.5, '#5aff8a', 24, 10); SFX.confirm(); }
 }
 function applyHit(att, def, dmg, opt = {}) {
-  { const ev = evadeKind(att, def, opt); if (ev) { def.ctrT = 40; popText(ev, def.x, def.y - def.height - 30, '#7ff6ff', 38, 45); SFX.swing(); def.flash = 4; return; } }
+  { const ev = evadeKind(att, def, opt); if (ev) { def.ctrT = 40;
+      if (def.state === 'dodge') particles.push({kind:'slip', x:def.x, y:def.y-def.height*0.55, dir:def.dir, life:12, max:12});
+      popText(ev, def.x, def.y - def.height - 30, '#7ff6ff', 38, 45); SFX.swing(); def.flash = 4; return; } }
   if (phase === 'finisher') return;
   if (phase === 'finish' && fin && def === fin.l) { const at = opt.at || { x: def.x, y: def.y - 200 }; spark(at.x, at.y, '#fff6a0', 20, 12); SFX.heavy(); doKO(def, att); return; }
   const facing = Math.sign(att.x - def.x) === def.dir;
@@ -1809,6 +1812,7 @@ function applyHit(att, def, dmg, opt = {}) {
     if (def.perk === 'ironguard') { perkFire(def, 'IRON GUARD', '#d8e2f0'); spark(at.x, at.y, '#e6edf7', 16, 9); }
     hurt(def, dmg * 0.12 * (def.perk === 'ironguard' ? 0.35 : 1)); def.vx = att.dir * (def.perk === 'ironguard' ? 2 : 4); def.stun = 10; def.t = 0;
     if (def.locked <= 0) def.meter = Math.min(100, def.meter + 4);
+    particles.push({kind:'guardArc', x:at.x, y:at.y, dir:def.dir, life:10, max:10});
     spark(at.x, at.y, '#8fd3ff', 8, 6); SFX.block(); hitstop = 3;
   } else {
     if (styleOf(def).armor && ['punch', 'kick', 'power'].includes(def.state) && !def.armorUsed && !opt.heavy && !opt.launch && !opt.unblockable) { // tanks shrug off one light hit per swing
@@ -1828,11 +1832,18 @@ function applyHit(att, def, dmg, opt = {}) {
     else { spark(at.x, at.y, opt.color || '#fff6a0', opt.heavy ? 26 : 14, opt.heavy ? 14 : 9);
     (opt.heavy ? SFX.heavy : SFX.hit)(); hitstop = opt.heavy ? 10 : 4; if (opt.heavy) camKick = Math.max(camKick, 26); shake = Math.max(shake, opt.heavy ? 16 : 4); }
   }
+  if (!blocking && opt.counter && dmg > 0) {
+    vo(['counter'], { queue: false });
+    popText('COUNTER!', def.x, def.y - def.height - 60, '#ffcf2e', 48, 60);
+    hitstop = Math.max(hitstop, 8); shake = Math.max(shake, 8);
+    particles.push({ kind:'ring', x:at.x, y:at.y, life:14, max:14, color:'#ffcf2e' });
+  }
   if (opt.meter !== 0 && !opt.echo && def.state === 'hit') {
     if (att.perk === 'firefists') { if (!(def.burnT > 0)) { perkFire(att, 'ON FIRE!', '#ff7a1f', def); spark(def.x, def.y - def.height * 0.5, '#ff7a1f', 20, 8); } else att.perkFlash = 30; def.burnT = 100; }
     if (att.perk === 'icefists') { if (!(def.slowT > 0)) { perkFire(att, 'SLOWED!', '#9fe3ff', def); spark(def.x, def.y - def.height * 0.5, '#d9f6ff', 20, 7); } else att.perkFlash = 30; def.slowT = 100; } }
   if (trn && def === P[1]) { if (def.comboN > 1) { trn.hits = def.comboN; trn.dmg += dmg; } else { trn.hits = 1; trn.dmg = dmg; } }
   if (def.hp <= 0) { def.hp = 0; KO(def, att); }
+  return !blocking && dmg > 0;
 }
 function KO(loser, winner) {
   if (trn) { loser.hp = loser.maxHp; return; }
@@ -1938,7 +1949,11 @@ function updateFighter(f, opp, inp) {
         if (fwd && gap < 300 && opp.state !== 'ko') { f.vy = -23; f.y -= 1; f.jumps = 1; f.vx = f.dir * Math.max(spd * 1.45, (gap + 210) / 48); f.flipJ = f.dir; f.flipT = 0; f.setState('jump'); puff(f.x, f.y, 4, 22, 0); SFX.swing(); } // up + forward up close: front flip over them
         else { f.vy = -21; f.y -= 1; f.jumps = 1; f.vx = (inp.left ? -1 : inp.right ? 1 : 0) * spd * 1.45; f.setState('jump'); puff(f.x, f.y, 3, 18, 0); } }
       else if (inp.left || inp.right) { f.vx = (inp.right ? 1 : -1) * spd * ((inp.right ? 1 : -1) === f.dir ? 1 : 0.8); if (f.state !== 'walk') f.setState('walk'); }
-      else { f.vx *= 0.5; if (f.state !== 'idle') f.setState('idle'); }
+      else {
+        // Plant the leading foot on release. Keep the existing hit recovery drag.
+        f.vx *= f.state === 'walk' ? 0.25 : 0.5;
+        if (Math.abs(f.vx) < 0.1) f.vx = 0;
+        if (f.state !== 'idle') f.setState('idle'); }
     }
   }
 
@@ -1953,9 +1968,8 @@ function updateFighter(f, opp, inp) {
       if (pt && opp.state !== 'ko') {
         f.hasHit = true;
         const fin = f.finisher, anti = f.atk === 'upper' && !opp.onGround();
-        if (f.counter) { vo(['counter'], { queue: false }); popText('COUNTER!', opp.x, opp.y - opp.height - 60, '#ffcf2e', 48, 60); hitstop = Math.max(hitstop, 8); shake = Math.max(shake, 8); }
-        applyHit(f, opp, A.dmg * f.c.power * (f.state === 'punch' ? st.p : st.k) * (f.hit2 ? 0.55 : 1) * (fin ? 1.35 : 1) * (anti ? 1.3 : 1) * (f.counter ? 1.5 : 1), { stun: A.stun + (fin ? 14 : 0) + (f.counter ? 10 : 0), kb: fin ? 15 : (['punch', 'kick'].includes(f.atk) ? A.kb * 0.6 : A.kb), launch: A.launch || (fin ? 8 : 0), heavy: fin || f.atk === 'upper', meter: A.meter, at: pt, color: FX_COLOR[st.fx] });
-        styleHitFx(f, pt, fin);
+        const connected = applyHit(f, opp, A.dmg * f.c.power * (f.state === 'punch' ? st.p : st.k) * (f.hit2 ? 0.55 : 1) * (fin ? 1.35 : 1) * (anti ? 1.3 : 1) * (f.counter ? 1.5 : 1), { stun: A.stun + (fin ? 14 : 0) + (f.counter ? 10 : 0), kb: fin ? 15 : (['punch', 'kick'].includes(f.atk) ? A.kb * 0.6 : A.kb), launch: A.launch || (fin ? 8 : 0), heavy: fin || f.atk === 'upper', counter: f.counter, meter: A.meter, at: pt, color: FX_COLOR[st.fx] });
+        if (connected) styleHitFx(f, pt, fin);
         if (f.air) { f.vy = Math.min(f.vy, -5); } // bounce off them after a jump kick
       }
     }
@@ -2789,9 +2803,29 @@ const MF = (f, n, fb) => (f.frR && f.frR.length > 16 ? n : fb); // move-set art:
 const GF = (f, n, fb) => (f.frR && f.frR.length > 28 ? n : fb); // standing guard art: 28 guard up, 29 guard taking a hit
 const DF = (f, n, fb) => (f.frR && f.frR.length > 24 ? n : fb); // dodge art: 24 sway back, 25 duck/slip, 26 back dash, 27 counter punch
 const PF = (f, n, fb) => (f.frR && f.frR.length > 8 ? n : fb); // power/finisher art: 8 wind-up, 9 power hit, 10 finisher A, 11 finisher B, 12 dazed, 13 jump, 14 jump kick, 15 uppercut
+// Visual offsets stay separate from the pose used for hit tests and projectiles.
+function displayPose(f) {
+  const p = f.pose;
+  if (f.frozenT > 0 || f.laugh > 0) return p;
+  if (f.state === 'walk') {
+    const weight = Math.min(1,(f.t+1)/4);
+    return {...p, lean:p.lean*weight, oy:p.oy*weight};
+  }
+  if (f.state === 'dodge') {
+    const duration = f.dkind === 'back' ? 24 : 20;
+    const weight = clamp(Math.min((f.t+1)/3,(duration-f.t)/4),0,1);
+    return {...p, ox:p.ox*weight, lean:p.lean*weight, sy:1+(p.sy-1)*weight};
+  }
+  if (f.state === 'hit' || (f.state === 'block' && f.stun>0)) {
+    const guard = f.state === 'block';
+    const kick = clamp(-f.dir*f.vx/6,-1,1) * clamp(1-f.t/7,0,1);
+    return {...p, lean:p.lean-kick*(guard?1.4:3.2), ox:p.ox-kick*(guard?4:8)};
+  }
+  return p;
+}
 function drawFrameFighter(f) {
   drawBike(f);
-  const p = f.pose, fi0 = p.frame || 0, fs = FRAME_SUB[f.id], fi = fs && fs[fi0] != null && f.fr[fs[fi0]] ? fs[fi0] : fi0, e = f.fr[fi], F = FRM(f.id, f.fkey, fi), s = f.FSc; if (!F || !e) return;
+  const p = displayPose(f), fi0 = p.frame || 0, fs = FRAME_SUB[f.id], fi = fs && fs[fi0] != null && f.fr[fs[fi0]] ? fs[fi0] : fi0, e = f.fr[fi], F = FRM(f.id, f.fkey, fi), s = f.FSc; if (!F || !e) return;
   ctx.save();
   ctx.translate(f.x + p.ox * f.dir, f.y + p.oy);
   if (p.spin) { const hh = f.height * 0.5; ctx.translate(0, -hh); ctx.rotate(p.spin * f.dir * D2R); ctx.translate(0, hh); }
@@ -3709,6 +3743,19 @@ function drawEffects() {
   for (const p of particles) {
     const a = p.life / p.max; ctx.save();
     if (p.kind === 'spark') { ctx.strokeStyle = p.color; ctx.globalAlpha = a; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 2.2, p.y - p.vy * 2.2); ctx.stroke(); }
+    else if (p.kind === 'guardArc') {
+      ctx.translate(p.x,p.y); ctx.scale(p.dir,1); ctx.globalAlpha=a;
+      ctx.lineCap='round'; ctx.strokeStyle='#70edff'; ctx.lineWidth=7*a;
+      ctx.beginPath(); ctx.arc(-36,0,48+(1-a)*22,-1.05,1.05); ctx.stroke();
+      ctx.strokeStyle='#fff'; ctx.lineWidth=2*a; ctx.stroke();
+    } else if (p.kind === 'slip') {
+      ctx.translate(p.x,p.y); ctx.scale(p.dir,1); ctx.globalAlpha=a;
+      ctx.strokeStyle='#89f6ff'; ctx.lineWidth=3*a;
+      for(let i=-1;i<=1;i++) {
+        ctx.beginPath(); ctx.moveTo(28+55*a,i*15);
+        ctx.quadraticCurveTo(70+50*a,i*18-6,128+28*a,i*18-26); ctx.stroke();
+      }
+    }
     else if (p.kind === 'ring') { ctx.strokeStyle = p.color; ctx.globalAlpha = a; ctx.lineWidth = 6 * a; ctx.beginPath(); ctx.arc(p.x, p.y, (1 - a) * 70 + 10, 0, Math.PI * 2); ctx.stroke(); }
     else if (p.kind === 'puff') { ctx.globalAlpha = a * 0.55; ctx.fillStyle = p.c || '#d4d4d4'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); }
     else if (p.kind === 'rain') { if (p.y > GROUND + 20) p.life = 0; ctx.strokeStyle = 'rgba(190,210,255,0.45)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 3, p.y - 22); ctx.stroke(); }
@@ -3762,14 +3809,20 @@ function drawEffects() {
     else if (!(t.gfx && gfx(t.gfx, x, y, (t.w || 400) * sc))) txt(t.txt, x, y, t.size, t.color, 'center', 6);
     ctx.restore(); }
 }
-function drawFight() {
-  ctx.save();
+// Keep camera easing on the simulation clock. The guest receives host camera state.
+function stepCamera() {
   const tz = camKick > 0 ? (slowmo > 0 ? 1.2 : 1.08) : 1;
   const fx = camFocus && slowmo > 0 ? camFocus.x : (P[0].x + P[1].x) / 2, fy = GROUND - 240;
   camZ += (tz - camZ) * 0.12; camX += (fx - camX) * 0.15; camY += (fy - camY) * 0.15;
+}
+function drawFight() {
+  ctx.save();
   const hw = W / (2 * camZ), hh = H / (2 * camZ);
   ctx.translate(W / 2, H / 2); ctx.scale(camZ, camZ); ctx.translate(-clamp(camX, hw, W - hw), -clamp(camY, hh, H - hh));
-  if (shake && SET.shakeOn) ctx.translate(rand(-shake, shake), rand(-shake, shake));
+  if (shake && SET.shakeOn && !paused) {
+    const amplitude = Math.min(14, shake);
+    ctx.translate(Math.sin(tick * 2.4) * amplitude, Math.cos(tick * 1.82) * amplitude * 0.52);
+  }
   drawStageBg();
   drawHazards(false);
   if (finFx.some(e => e.type === 'dark')) { ctx.fillStyle = 'rgba(5,8,20,0.5)'; ctx.fillRect(-300, -300, W + 600, H + 600); }
@@ -5751,6 +5804,7 @@ function step() {
     if (mode === 2) sampleAttack(P[1], 1);
   }
   if (scene === 'fight' && !skip) updateFight();
+  if (scene === 'fight') stepCamera();
   if (scene === 'matchover') { for (const f of P) computePose(f); phaseT++;
     if (arc && !arc.pending && P[1].wins >= 2 && phaseT > 40 + 600) { scene = 'gameover'; phaseT = 0; vo(['game_over']); } }
   if (scene === 'ladder' || scene === 'ending' || scene === 'unlock' || scene === 'storymap' || scene === 'storypanel' || scene === 'storycard' || scene === 'mini') phaseT++;
